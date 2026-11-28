@@ -157,6 +157,8 @@ Un `HEALTHCHECK` surveille la sonde de vivacité, avec un conteneur `autoheal`.
 
 Docker marque le conteneur comme `unhealthy`, mais ne le redémarre pas de lui-même sans mécanisme complémentaire.
 
+L'inventaire complet des écrans, routes d'API, tâches planifiées et entités est dans **[docs/FONCTIONNALITES.md](docs/FONCTIONNALITES.md)**.
+
 <br>
 
 ## Installation
