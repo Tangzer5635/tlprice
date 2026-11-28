@@ -10,17 +10,15 @@ import {
   EVT_SESSION_EXPIREE,
 } from "./api";
 import { abonnementActuel } from "./push";
+import { useStatutBanque } from "./hooks/useStatutBanque";
 import Connexion from "./pages/Connexion";
 import Tableau from "./pages/Tableau";
 import Calendrier from "./pages/Calendrier";
 import Operations from "./pages/Operations";
-import Transactions from "./pages/Transactions";
 import Import from "./pages/Import";
-import Rapprochement from "./pages/Rapprochement";
 import Banque from "./pages/Banque";
 import CallbackBanque from "./pages/CallbackBanque";
 import Parametres from "./pages/Parametres";
-import Regles from "./pages/Regles";
 import Scenarios from "./pages/Scenarios";
 
 /**
@@ -84,40 +82,38 @@ const Icone = ({ d }: { d: string }) => (
 );
 
 /**
- * `principal` marque les onglets de la barre du bas sur mobile. Quatre au
- * maximum : au-dela, les cibles deviennent trop etroites pour le pouce sur
- * un ecran de 393 px. Le reste passe dans la feuille "Plus".
+ * Six destinations. `principal` marque celles de la barre du bas sur mobile
+ * (quatre au plus, pour des cibles assez larges au pouce) ; les autres sont
+ * dans la feuille « Plus ». Solde est au centre : c est l ecran le plus
+ * ouvert, et le centre le plus facile a atteindre a une main.
  */
-const ONGLETS = [
-  // L ordre est celui de la barre du bas, de gauche a droite. Solde est au
-  // centre : c est l ecran ouvert le plus souvent, et le centre est le point
-  // le plus facile a atteindre au pouce sur un grand telephone.
+type Onglet = { chemin: string; libelle: string; principal: boolean; centre?: boolean; icone: string };
+
+const ONGLETS: Onglet[] = [
   { chemin: "/calendrier", libelle: "Calendrier", principal: true, icone: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" },
   { chemin: "/operations", libelle: "Recurrent", principal: true, icone: "M4 10a8 8 0 0113-5m3 9a8 8 0 01-13 5M4 5v5h5m11 9v-5h-5" },
   { chemin: "/", libelle: "Solde", principal: true, centre: true, icone: "M3 17l5-6 4 4 6-8 3 3" },
-  { chemin: "/transactions", libelle: "Ponctuel", principal: true, icone: "M12 5v14M5 12h14" },
-
-  // Feuille "Plus", dans l ordre d ouverture reelle.
-  { chemin: "/controle", libelle: "Controle", principal: false, icone: "M4 12l5 5L20 6" },
-  { chemin: "/import", libelle: "Import", principal: false, icone: "M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" },
-  { chemin: "/parametres", libelle: "Reglages", principal: false, icone: "M12 9a3 3 0 100 6 3 3 0 000-6M4 12h2m12 0h2M12 4v2m0 12v2M6.3 6.3l1.4 1.4m8.6 8.6l1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4" },
+  { chemin: "/import", libelle: "Import", principal: true, icone: "M12 4v11m0 0l-4-4m4 4l4-4M5 19h14" },
   { chemin: "/scenarios", libelle: "Scenarios", principal: false, icone: "M4 18l5-7 4 3 6-9" },
-  { chemin: "/regles", libelle: "Regles", principal: false, icone: "M4 6h16M4 12h10M4 18h7" },
-  { chemin: "/banque", libelle: "Banque", principal: false, icone: "M3 10l9-6 9 6M5 10v9m14-9v9M3 19h18M9 10v9m6-9v9" },
+  { chemin: "/parametres", libelle: "Reglages", principal: false, icone: "M12 9a3 3 0 100 6 3 3 0 000-6M4 12h2m12 0h2M12 4v2m0 12v2M6.3 6.3l1.4 1.4m8.6 8.6l1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4" },
 ];
 
-const PRINCIPAUX = ONGLETS.filter((o) => o.principal);
-const SECONDAIRES = ONGLETS.filter((o) => !o.principal);
+/** N apparait que tant que la banque n est pas connectee. */
+const ONGLET_BANQUE: Onglet = {
+  chemin: "/banque", libelle: "Banque", principal: false,
+  icone: "M3 10l9-6 9 6M5 10v9m14-9v9M3 19h18M9 10v9m6-9v9",
+};
+
 
 export default function App() {
   const [email, setEmail] = useState<string | null>(null);
   const [chargement, setChargement] = useState(true);
-  const [ecarts, setEcarts] = useState(0);
   const [feuille, setFeuille] = useState(false);
   /** null = en ligne ; sinon date (en-tete HTTP) des donnees affichees, ou "". */
   const [horsLigne, setHorsLigne] = useState<string | null>(null);
   const [miseAJour, setMiseAJour] = useState(false);
   const location = useLocation();
+  const { statut: statutBanque } = useStatutBanque(!!email, location.pathname);
 
   // Session expiree, serveur injoignable, retour en ligne.
   useEffect(() => {
@@ -172,15 +168,6 @@ export default function App() {
     if (email) notifierAujourdhui();
   }, [email]);
 
-  // La pastille suit la navigation : traiter un ecart la met a jour.
-  useEffect(() => {
-    if (!email) return;
-    api
-      .get("/api/rapprochement/en-attente")
-      .then((r) => setEcarts(r.nombre))
-      .catch(() => {});
-  }, [email, location.pathname]);
-
   // Fermer la feuille au changement de page, et empecher le fond de defiler
   // pendant qu elle est ouverte.
   useEffect(() => setFeuille(false), [location.pathname]);
@@ -192,6 +179,10 @@ export default function App() {
   }, [feuille]);
 
   if (chargement) return <div className="ecran-attente">tlprice</div>;
+
+  const onglets = statutBanque && !statutBanque.connectee ? [...ONGLETS, ONGLET_BANQUE] : ONGLETS;
+  const principaux = onglets.filter((o) => o.principal);
+  const secondaires = onglets.filter((o) => !o.principal);
   if (!email) return <Connexion onConnecte={(e) => setEmail(e)} />;
 
   const deconnecter = async () => {
@@ -218,23 +209,17 @@ export default function App() {
     </>
   );
 
-  const lien = (o: (typeof ONGLETS)[number], classe: string) => {
+  const lien = (o: Onglet, classe: string) => {
     const actif = location.pathname === o.chemin;
-    const badge = o.chemin === "/controle" && ecarts > 0;
     return (
       <Link
         key={o.chemin}
         to={o.chemin}
-        className={classe + (actif ? " actif" : "") + ("centre" in o && o.centre ? " nav-centre" : "")}
+        className={classe + (actif ? " actif" : "") + (o.centre ? " nav-centre" : "")}
         aria-current={actif ? "page" : undefined}
       >
         <span className="nav-icone-boite">
           <Icone d={o.icone} />
-          {badge && (
-            <span className="nav-pastille" aria-label={ecarts + " a verifier"}>
-              {ecarts > 9 ? "9+" : ecarts}
-            </span>
-          )}
         </span>
         <span className="nav-libelle">{o.libelle}</span>
       </Link>
@@ -252,7 +237,7 @@ export default function App() {
           tlprice<span className="marque-point">·</span>
         </span>
         <nav className="nav nav-bureau" aria-label="Navigation principale">
-          {ONGLETS.map((o) => lien(o, "nav-lien"))}
+          {onglets.map((o) => lien(o, "nav-lien"))}
         </nav>
         <button className="bouton-texte deconnexion-bureau" onClick={deconnecter} title={email}>
           Se deconnecter
@@ -266,21 +251,18 @@ export default function App() {
           <Route path="/" element={<Tableau />} />
           <Route path="/calendrier" element={<Calendrier />} />
           <Route path="/operations" element={<Operations />} />
-          <Route path="/transactions" element={<Transactions />} />
           <Route path="/import" element={<Import />} />
-          <Route path="/controle" element={<Rapprochement />} />
           <Route path="/banque" element={<Banque />} />
           <Route path="/banque/callback" element={<CallbackBanque />} />
           <Route path="/parametres" element={<Parametres />} />
           <Route path="/scenarios" element={<Scenarios />} />
-          <Route path="/regles" element={<Regles />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
 
       {/* ---- Barre du bas, mobile uniquement ---- */}
       <nav className="nav-mobile" aria-label="Navigation">
-        {PRINCIPAUX.map((o) => lien(o, "nav-lien"))}
+        {principaux.map((o) => lien(o, "nav-lien"))}
         <button
           className={"nav-lien" + (feuille ? " actif" : "")}
           onClick={() => setFeuille((v) => !v)}
@@ -300,7 +282,7 @@ export default function App() {
           <div className="feuille" role="dialog" aria-label="Plus d options">
             <span className="feuille-poignee" aria-hidden="true" />
             <div className="feuille-grille">
-              {SECONDAIRES.map((o) => (
+              {secondaires.map((o) => (
                 <Link key={o.chemin} to={o.chemin} className="feuille-item">
                   <Icone d={o.icone} />
                   <span>{o.libelle}</span>

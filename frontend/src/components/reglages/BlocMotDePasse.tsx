@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { api } from "../api";
+import { api } from "../../api";
 
 /**
  * Changement de mot de passe.

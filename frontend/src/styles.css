@@ -2351,3 +2351,38 @@ textarea:focus-visible {
 }
 .chrono-solde::before { content: "→ "; }
 .chrono-alerte { color: var(--debit); font-weight: 600; }
+
+/* ---------- refonte : composants partages ---------- */
+
+/* En-tete de page : titre, actions a droite, introduction. */
+.entete-page { margin-bottom: 8px; }
+.entete-page-ligne { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.entete-page-actions { display: flex; gap: 8px; align-items: center; }
+
+/* Boutons sous un formulaire en grille. */
+.actions-formulaire { display: flex; gap: 12px; align-items: center; grid-column: 1 / -1; }
+
+/* Le calendrier n ouvre plus d agenda : les cases ne sont plus cliquables. */
+.calendrier .cellule { cursor: default; }
+.calendrier .cellule:hover { background: var(--papier); }
+.calendrier .cellule.solde-negatif:hover { background: color-mix(in srgb, var(--debit) 12%, var(--papier)); }
+
+/* Bloc repliable a l interieur d une carte (serveur SMTP...). */
+.sous-bloc { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--filet); border-radius: 10px; }
+.sous-bloc summary { cursor: pointer; font-weight: 700; margin-bottom: 4px; }
+.sous-bloc[open] summary { margin-bottom: 12px; }
+
+/* Scenarios : chaque champ porte son etiquette. */
+.hypothese-champ { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.hypothese-champ > span {
+  font-size: 12px; font-weight: 600; color: var(--encre-douce);
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.hypothese-champ input { width: 100%; }
+.hypothese-ligne .hypothese-champ.hypothese-montant { flex: 0 0 96px; width: 96px; }
+.hypothese-ligne .hypothese-champ.hypothese-libelle { flex: 1 1 auto; }
+.hypothese-champ.hypothese-montant input { font-family: var(--police-montants); font-size: 18px; font-weight: 600; }
+.hypothese-ligne { align-items: flex-end; }
+.hypothese input[aria-invalid="true"] { border-color: var(--debit); }
+.hypothese-alerte { margin: 6px 0 0; font-size: 13px; }
+.nom-scenario-champ { margin-bottom: 14px; }

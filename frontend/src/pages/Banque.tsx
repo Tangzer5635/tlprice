@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Navigate } from "react-router-dom";
 import { api } from "../api";
 
 type Statut = {
@@ -145,6 +146,13 @@ export default function Banque() {
   const etape4Courante = !!statut.nomBanque && !statut.connectee;
   const cls = (faite: boolean, courante: boolean) =>
     "etape" + (faite ? " faite" : courante ? " courante" : "");
+
+  // Une fois connectee, la banque n a plus d ecran a elle : on y revient
+  // depuis les Reglages (?refaire=1), ou juste apres la connexion (?connecte=oui).
+  const params = new URLSearchParams(window.location.search);
+  if (statut.connectee && !params.get("refaire") && !params.get("connecte")) {
+    return <Navigate to="/" replace />;
+  }
 
   return (
     <div>

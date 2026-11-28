@@ -110,7 +110,7 @@ public class SoldeService {
         for (Transaction t : transactionRepository.findByUtilisateurAndDebiteeEnBanqueFalse(utilisateur)) {
             if (!t.getDateOperation().isAfter(dateProjection)) {
                 mouvements.add(new MouvementDto(t.getDateOperation(), t.getLibelle(),
-                    t.getMontant(), t.getType(), t.getCategorie(), "TRANSACTION", null, null));
+                    t.getMontant(), t.getType(), t.getCategorie(), "TRANSACTION", null, null, t.getId()));
             }
         }
 

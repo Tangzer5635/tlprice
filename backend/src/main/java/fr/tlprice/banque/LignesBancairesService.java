@@ -181,7 +181,8 @@ public class LignesBancairesService {
             resultat.add(new TransactionBancaireDto(
                 l.getId(), l.getReference(), l.getDateOperation().toString(), l.getLibelle(),
                 regle != null ? regle.getLibelleFinal() : null,
-                regle != null ? regle.getCategorie() : null,
+                regle != null ? regle.getCategorie()
+                    : nomAbonnement != null ? AbonnementsConnus.categorie(nomAbonnement) : null,
                 regle != null ? regle.getId() : null,
                 l.getLien() != null || equivalentExiste(l, ponctuelles, actives),
                 l.isIgnoree(), l.getMontant(), l.getType().name(), nomAbonnement));

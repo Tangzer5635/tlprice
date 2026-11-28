@@ -21,10 +21,17 @@ public class MouvementDto {
     private BigDecimal montant;
     private TypeOperation type;
     private Categorie categorie;
-    /** \"ECHEANCE\" ou \"TRANSACTION\" */
+    /** ECHEANCE, TRANSACTION ou SCENARIO. */
     private String origine;
     /** id de l operation recurrente source (null pour les transactions). */
     private Long operationId;
     /** Montant par defaut si une exception a modifie ce mois-ci. Null sinon. */
     private BigDecimal montantOriginal;
+    /** id de la depense en attente (origine TRANSACTION), pour pouvoir la supprimer. */
+    private Long transactionId;
+
+    public MouvementDto(LocalDate date, String libelle, BigDecimal montant, TypeOperation type,
+                        Categorie categorie, String origine, Long operationId, BigDecimal montantOriginal) {
+        this(date, libelle, montant, type, categorie, origine, operationId, montantOriginal, null);
+    }
 }

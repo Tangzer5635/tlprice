@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
-import { abonnementActuel } from "../push";
+import { api } from "../../api";
+import { abonnementActuel } from "../../push";
 
 type Appareil = {
   id: number;
