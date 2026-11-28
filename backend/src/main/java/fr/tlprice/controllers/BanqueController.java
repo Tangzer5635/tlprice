@@ -5,6 +5,7 @@ import fr.tlprice.dto.TransactionBancaireDto;
 import fr.tlprice.dto.StatutBanqueDto;
 import fr.tlprice.entities.Compte;
 import fr.tlprice.services.DetectionAbonnementService;
+import fr.tlprice.services.RapprochementApplePayService;
 import fr.tlprice.services.EnableBankingService;
 import fr.tlprice.services.HistoriqueSoldeService;
 import fr.tlprice.services.UtilisateurCourantService;
@@ -26,6 +27,7 @@ public class BanqueController {
 
     private final EnableBankingService enableBankingService;
     private final DetectionAbonnementService detectionAbonnements;
+    private final RapprochementApplePayService rapprochementApplePay;
     private final HistoriqueSoldeService historique;
     private final UtilisateurCourantService utilisateurCourant;
     private final String redirectUrl;
@@ -34,11 +36,13 @@ public class BanqueController {
                             HistoriqueSoldeService historique,
                             UtilisateurCourantService utilisateurCourant,
                             DetectionAbonnementService detectionAbonnements,
+                            RapprochementApplePayService rapprochementApplePay,
                             @Value("${tlprice.redirect-url}") String redirectUrl) {
         this.enableBankingService = enableBankingService;
         this.historique = historique;
         this.utilisateurCourant = utilisateurCourant;
         this.detectionAbonnements = detectionAbonnements;
+        this.rapprochementApplePay = rapprochementApplePay;
         this.redirectUrl = redirectUrl;
     }
 
@@ -131,6 +135,13 @@ public class BanqueController {
     public Compte synchroniser() {
         var utilisateur = utilisateurCourant.recuperer();
         Compte compte = enableBankingService.synchroniser(utilisateur);
+        // Les depenses Apple Pay que la banque vient de debiter quittent
+        // l attente, en meme temps que le solde : jamais comptees deux fois.
+        try {
+            rapprochementApplePay.rapprocher(utilisateur);
+        } catch (Exception e) {
+            log.warn("Rapprochement des depenses en attente echoue : {}", e.getMessage());
+        }
         historique.capturer(utilisateur);
         // Les abonnements apparus sur le releve rejoignent le calendrier.
         // Un echec ici ne doit pas faire echouer la synchro du solde.

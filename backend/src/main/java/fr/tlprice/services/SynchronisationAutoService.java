@@ -43,6 +43,7 @@ public class SynchronisationAutoService {
     private final HistoriqueSoldeService historiqueService;
     private final PushService pushService;
     private final DetectionAbonnementService detectionAbonnements;
+    private final RapprochementApplePayService rapprochementApplePay;
 
     public SynchronisationAutoService(ParametresRepository parametresRepository,
                                       ConnexionBancaireRepository connexionRepository,
@@ -50,7 +51,8 @@ public class SynchronisationAutoService {
                                       RapprochementService rapprochementService,
                                       HistoriqueSoldeService historiqueService,
                                       PushService pushService,
-                                      DetectionAbonnementService detectionAbonnements) {
+                                      DetectionAbonnementService detectionAbonnements,
+                                      RapprochementApplePayService rapprochementApplePay) {
         this.parametresRepository = parametresRepository;
         this.connexionRepository = connexionRepository;
         this.enableBankingService = enableBankingService;
@@ -58,6 +60,7 @@ public class SynchronisationAutoService {
         this.historiqueService = historiqueService;
         this.pushService = pushService;
         this.detectionAbonnements = detectionAbonnements;
+        this.rapprochementApplePay = rapprochementApplePay;
     }
 
     /**
@@ -83,6 +86,12 @@ public class SynchronisationAutoService {
 
             try {
                 enableBankingService.synchroniser(utilisateur);
+                try {
+                    rapprochementApplePay.rapprocher(utilisateur);
+                } catch (Exception e) {
+                    log.warn("Rapprochement des depenses en attente echoue pour {} : {}",
+                        utilisateur.getEmail(), e.getMessage());
+                }
                 historiqueService.capturer(utilisateur);
                 log.info("Solde synchronise automatiquement pour {}", utilisateur.getEmail());
                 // Tant qu on tient une connexion ouverte, on en profite pour

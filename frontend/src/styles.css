@@ -848,6 +848,21 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 }
 .bouton.accent:hover { background: color-mix(in srgb, var(--accent) 85%, black); }
 
+.badge.applepay {
+  background: var(--encre);
+  color: var(--brume);
+}
+
+.copiable-ligne {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0;
+}
+.copiable-ligne code { word-break: break-all; flex: 1 1 220px; }
+
+.guide-raccourci { margin-top: 14px; }
+.guide-raccourci summary { cursor: pointer; font-weight: 700; }
+.guide-raccourci ol { padding-left: 20px; line-height: 1.6; }
+.guide-raccourci li { margin: 8px 0; }
+
 .badge.tag {
   background: var(--brume);
   color: var(--encre-douce);

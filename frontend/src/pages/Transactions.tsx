@@ -10,6 +10,10 @@ type Transaction = {
   categorie: string;
   dateOperation: string;
   debiteeEnBanque: boolean;
+  /** "APPLE_PAY" si declaree par le Raccourci iPhone, null si saisie a la main. */
+  origine?: string | null;
+  /** Date du debit bancaire trouve par le rapprochement automatique. */
+  debiteeLe?: string | null;
 };
 
 const vide = {
@@ -138,7 +142,13 @@ export default function Transactions() {
             <span className="mouvement-date">{dateFr(t.dateOperation)}</span>
             <span className="mouvement-libelle">
               {t.libelle}
+              {t.origine === "APPLE_PAY" && <em className="badge applepay">Apple Pay</em>}
               {!t.debiteeEnBanque && <em className="badge">pas encore debitee</em>}
+              {t.debiteeEnBanque && t.debiteeLe && (
+                <em className="badge deja" title="Rapprochee automatiquement du debit bancaire">
+                  debitee le {dateFr(t.debiteeLe)}
+                </em>
+              )}
             </span>
             <span
               className={

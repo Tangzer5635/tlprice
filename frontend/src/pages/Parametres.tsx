@@ -4,6 +4,7 @@ import BlocSauvegarde from "../components/BlocSauvegarde";
 import BlocSauvegardesAuto from "../components/BlocSauvegardesAuto";
 import BlocAppareils from "../components/BlocAppareils";
 import BlocMotDePasse from "../components/BlocMotDePasse";
+import BlocApplePay from "../components/BlocApplePay";
 import {
   abonnementActuel,
   activerPush,
@@ -565,6 +566,9 @@ export default function Parametres() {
       {/* ---- Sauvegarde / transfert entre instances ---- */}
       <BlocSauvegarde />
       <BlocSauvegardesAuto />
+
+      {/* ---- Apple Pay -> depenses en attente ---- */}
+      <BlocApplePay />
 
       {/* ---- Securite du compte ---- */}
       <BlocMotDePasse />

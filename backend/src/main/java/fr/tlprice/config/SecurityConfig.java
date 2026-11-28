@@ -62,10 +62,13 @@ public class SecurityConfig {
                     "camera=(), microphone=(), geolocation=(), payment=()")))
             .csrf(csrf -> csrf
                 .csrfTokenRepository(depotCsrf)
-                .csrfTokenRequestHandler(gestionCsrf))
+                .csrfTokenRequestHandler(gestionCsrf)
+                // Le Raccourci iPhone n a ni cookie ni jeton CSRF : il presente
+                // sa cle personnelle, verifiee par le controleur.
+                .ignoringRequestMatchers("/api/raccourci/paiement"))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/inscription", "/api/auth/login",
-                    "/api/auth/config").permitAll()
+                    "/api/auth/config", "/api/raccourci/paiement").permitAll()
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().permitAll())
             .formLogin(form -> form

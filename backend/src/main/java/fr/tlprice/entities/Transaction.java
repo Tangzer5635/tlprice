@@ -60,4 +60,22 @@ public class Transaction {
     /** true = deja repercutee sur le solde affiche par la banque. */
     @Column(nullable = false)
     private boolean debiteeEnBanque = false;
+
+    /**
+     * D ou vient la transaction : null = saisie a la main, "APPLE_PAY" =
+     * declaree par le Raccourci iPhone au moment du paiement.
+     */
+    @Column(length = 20)
+    private String origine;
+
+    /** Libelle tel que recu (nom du commercant Apple Pay), avant renommage. */
+    @Column(length = 255)
+    private String libelleOrigine;
+
+    /** Horodatage de reception, pour ecarter un double envoi du Raccourci. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.time.Instant recuLe;
+
+    /** Date a laquelle la banque a debite la depense (rapprochement automatique). */
+    private LocalDate debiteeLe;
 }
