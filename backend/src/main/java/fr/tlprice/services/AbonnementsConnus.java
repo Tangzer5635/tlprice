@@ -1,6 +1,9 @@
 package fr.tlprice.services;
 
 import java.text.Normalizer;
+import fr.tlprice.entities.Categorie;
+
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -17,6 +20,9 @@ public final class AbonnementsConnus {
 
     /** Mot-cle (normalise, mots entiers) -> nom affiche. L ordre compte : le plus precis d abord. */
     private static final Map<String, String> CONNUS = new LinkedHashMap<>();
+
+    /** Categorie des marchands connus (par nom affiche) ; Abonnements par defaut. */
+    private static final Map<String, Categorie> CATEGORIES = new HashMap<>();
 
     static {
         // Streaming, musique, video
@@ -104,6 +110,16 @@ public final class AbonnementsConnus {
         connu("Bumble", "bumble");
     }
 
+    static {
+        for (String n : new String[]{"EDF", "Engie", "TotalEnergies", "Ekwateur", "Veolia", "Saur", "Suez"}) CATEGORIES.put(n, Categorie.ENERGIE);
+        for (String n : new String[]{"Free", "RED by SFR", "SFR", "Sosh", "Orange", "Bouygues Telecom", "B&You"}) CATEGORIES.put(n, Categorie.TELEPHONIE);
+        for (String n : new String[]{"Assurance", "Mutuelle", "MAIF", "MACIF", "Matmut", "AXA", "Allianz", "Groupama", "GMF", "Alan", "Luko"}) CATEGORIES.put(n, Categorie.ASSURANCES);
+        for (String n : new String[]{"Cotisation bancaire"}) CATEGORIES.put(n, Categorie.FRAIS_BANCAIRES);
+        for (String n : new String[]{"Loyer"}) CATEGORIES.put(n, Categorie.LOGEMENT);
+        for (String n : new String[]{"Navigo"}) CATEGORIES.put(n, Categorie.TRANSPORT);
+        for (String n : new String[]{"Basic-Fit", "Fitness Park", "Keepcool", "Neoness", "On Air", "Salle de sport"}) CATEGORIES.put(n, Categorie.SPORT);
+    }
+
     private static void connu(String nom, String... motsCles) {
         for (String m : motsCles) CONNUS.putIfAbsent(m, nom);
     }
@@ -129,6 +145,11 @@ public final class AbonnementsConnus {
             return Optional.of(nom);
         }
         return Optional.empty();
+    }
+
+    /** Categorie a proposer pour un nom renvoye par deviner(). */
+    public static Categorie categorie(String nom) {
+        return nom == null ? Categorie.ABONNEMENTS : CATEGORIES.getOrDefault(nom, Categorie.ABONNEMENTS);
     }
 
     /** Minuscules, sans accents, chiffres et ponctuation remplaces par des espaces. */

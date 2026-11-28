@@ -1,6 +1,5 @@
 package fr.tlprice.controllers;
 
-import fr.tlprice.dto.FiabiliteDto;
 import fr.tlprice.dto.PointHistoriqueDto;
 import fr.tlprice.services.HistoriqueSoldeService;
 import fr.tlprice.services.UtilisateurCourantService;
@@ -26,8 +25,4 @@ public class HistoriqueController {
         return historique.lire(utilisateurCourant.recuperer(), jours);
     }
 
-    @GetMapping("/fiabilite")
-    public FiabiliteDto fiabilite() {
-        return historique.fiabilite(utilisateurCourant.recuperer());
-    }
 }

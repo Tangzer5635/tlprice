@@ -1,11 +1,10 @@
 package fr.tlprice.controllers;
 
-import fr.tlprice.dto.AlerteSoldeDto;
 import fr.tlprice.dto.ConfigSmtpDto;
 import fr.tlprice.dto.ConfigSmtpEntreeDto;
 import fr.tlprice.dto.ParametresDto;
 import fr.tlprice.entities.Parametres;
-import fr.tlprice.services.NotificationService;
+import fr.tlprice.notifications.RecapEmailService;
 import fr.tlprice.services.SmtpUtilisateurService;
 import fr.tlprice.services.SoldeService;
 import fr.tlprice.services.UtilisateurCourantService;
@@ -19,16 +18,16 @@ import java.util.Map;
 public class ParametresController {
 
     private final SoldeService soldeService;
-    private final NotificationService notifications;
+    private final RecapEmailService recapEmail;
     private final SmtpUtilisateurService smtp;
     private final UtilisateurCourantService utilisateurCourant;
 
     public ParametresController(SoldeService soldeService,
-                                NotificationService notifications,
+                                RecapEmailService recapEmail,
                                 SmtpUtilisateurService smtp,
                                 UtilisateurCourantService utilisateurCourant) {
         this.soldeService = soldeService;
-        this.notifications = notifications;
+        this.recapEmail = recapEmail;
         this.smtp = smtp;
         this.utilisateurCourant = utilisateurCourant;
     }
@@ -43,20 +42,15 @@ public class ParametresController {
         return soldeService.majParametres(utilisateurCourant.recuperer(), dto);
     }
 
-    @GetMapping("/alerte")
-    public AlerteSoldeDto alerte() {
-        return soldeService.verifierSeuil(utilisateurCourant.recuperer());
-    }
-
     @PostMapping("/test-email")
     public Map<String, String> testerEmail() {
-        return Map.of("statut", notifications.envoyerRecap(utilisateurCourant.recuperer()));
+        return Map.of("statut", recapEmail.envoyerTest(utilisateurCourant.recuperer()));
     }
 
     @GetMapping("/mail-disponible")
     public Map<String, Boolean> mailDisponible() {
         return Map.of("disponible",
-            notifications.mailDisponible(utilisateurCourant.recuperer()));
+            recapEmail.disponible(utilisateurCourant.recuperer()));
     }
 
     // ------------ Configuration SMTP par utilisateur ------------

@@ -36,21 +36,21 @@ public class DetectionAbonnementService {
     /** L historique accessible via Enable Banking ne remonte pas plus loin. */
     private static final int JOURS_HISTORIQUE = 90;
 
-    private final EnableBankingService enableBankingService;
+    private final fr.tlprice.banque.LignesBancairesService lignesBancaires;
     private final OperationRecurrenteRepository operationRepository;
     private final AbonnementDetecteRepository detecteRepository;
 
-    public DetectionAbonnementService(EnableBankingService enableBankingService,
+    public DetectionAbonnementService(fr.tlprice.banque.LignesBancairesService lignesBancaires,
                                       OperationRecurrenteRepository operationRepository,
                                       AbonnementDetecteRepository detecteRepository) {
-        this.enableBankingService = enableBankingService;
+        this.lignesBancaires = lignesBancaires;
         this.operationRepository = operationRepository;
         this.detecteRepository = detecteRepository;
     }
 
     /** Abonnements reperes qui ne sont ni deja traites ni deja saisis a la main. */
     public List<AbonnementDetecteDto> nouveaux(Utilisateur utilisateur) {
-        var transactions = enableBankingService.listerTransactionsBancaires(utilisateur, JOURS_HISTORIQUE);
+        var transactions = lignesBancaires.lister(utilisateur, JOURS_HISTORIQUE);
         var candidats = DetectionAbonnements.detecter(transactions, LocalDate.now(PARIS),
             trace -> log.debug("Detection : {}", trace));
         log.info("Detection : {} transaction(s) du {} au {}, {} abonnement(s) repere(s)",

@@ -201,7 +201,8 @@ public final class DetectionAbonnements {
         Integer jourDuMois = frequence == Frequence.MENSUELLE ? derniere.getDayOfMonth() : null;
         Categorie categorie = reference.getCategorieAuto() != null
             ? reference.getCategorieAuto()
-            : (type == TypeOperation.CREDIT ? Categorie.REVENUS : Categorie.ABONNEMENTS);
+            : (type == TypeOperation.CREDIT ? Categorie.REVENUS
+                : AbonnementsConnus.categorie(AbonnementsConnus.deviner(reference.getLibelle()).orElse(null)));
         String libelle = reference.getLibelleAuto() != null
             ? reference.getLibelleAuto()
             : joliLibelle(tokensDuMotif(motif));

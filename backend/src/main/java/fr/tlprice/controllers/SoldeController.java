@@ -1,6 +1,5 @@
 package fr.tlprice.controllers;
 
-import fr.tlprice.dto.CapaciteEpargneDto;
 import fr.tlprice.dto.SoldeProjeteDto;
 import fr.tlprice.entities.Compte;
 import fr.tlprice.services.HistoriqueSoldeService;
@@ -34,19 +33,6 @@ public class SoldeController {
         return soldeService.recupererCompte(utilisateurCourant.recuperer());
     }
 
-    /** Mise a jour manuelle du solde (utile sans connexion bancaire). */
-    @PutMapping
-    public Compte mettreAJour(@RequestBody Map<String, BigDecimal> corps) {
-        BigDecimal solde = corps.get("solde");
-        if (solde == null) {
-            throw new IllegalArgumentException("Champ solde manquant");
-        }
-        var utilisateur = utilisateurCourant.recuperer();
-        Compte compte = soldeService.mettreAJourSolde(utilisateur, solde);
-        historique.capturer(utilisateur);
-        return compte;
-    }
-
     /**
      * @param scenario hypothese a superposer, ou absent pour la projection reelle
      */
@@ -58,14 +44,4 @@ public class SoldeController {
             utilisateurCourant.recuperer(), date, scenario);
     }
 
-    /**
-     * Combien on peut virer ailleurs d ici l horizon sans passer sous son
-     * seuil. Sans date, on regarde les 30 prochains jours.
-     */
-    @GetMapping("/capacite-epargne")
-    public CapaciteEpargneDto capaciteEpargne(
-            @RequestParam(required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return soldeService.capaciteEpargne(utilisateurCourant.recuperer(), date);
-    }
 }

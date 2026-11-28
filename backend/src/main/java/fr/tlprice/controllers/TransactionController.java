@@ -1,25 +1,34 @@
 package fr.tlprice.controllers;
 
+import fr.tlprice.entities.LigneBancaire;
 import fr.tlprice.entities.Transaction;
 import fr.tlprice.entities.Utilisateur;
+import fr.tlprice.repositories.LigneBancaireRepository;
 import fr.tlprice.repositories.TransactionRepository;
 import fr.tlprice.services.UtilisateurCourantService;
 import jakarta.validation.Valid;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Depenses et rentrees ponctuelles : creees depuis l import ou par le
+ * Raccourci Apple Pay, visibles dans le solde et le calendrier.
+ */
 @RestController
 @RequestMapping("/api/transactions")
 public class TransactionController {
 
     private final TransactionRepository repository;
+    private final LigneBancaireRepository lignes;
     private final UtilisateurCourantService utilisateurCourant;
 
-    public TransactionController(TransactionRepository repository,
+    public TransactionController(TransactionRepository repository, LigneBancaireRepository lignes,
                                  UtilisateurCourantService utilisateurCourant) {
         this.repository = repository;
+        this.lignes = lignes;
         this.utilisateurCourant = utilisateurCourant;
     }
 
@@ -35,21 +44,13 @@ public class TransactionController {
         return repository.save(transaction);
     }
 
-    /** Bascule le flag debiteeEnBanque. */
-    @PatchMapping("/{id}/debitee")
-    public Transaction basculerDebitee(@PathVariable Long id) {
-        Utilisateur utilisateur = utilisateurCourant.recuperer();
-        Transaction transaction = repository.findByIdAndUtilisateur(id, utilisateur)
-            .orElseThrow(() -> new IllegalStateException("Transaction introuvable"));
-        transaction.setDebiteeEnBanque(!transaction.isDebiteeEnBanque());
-        return repository.save(transaction);
-    }
-
     @DeleteMapping("/{id}")
+    @Transactional
     public Map<String, Boolean> supprimer(@PathVariable Long id) {
         Utilisateur utilisateur = utilisateurCourant.recuperer();
         Transaction transaction = repository.findByIdAndUtilisateur(id, utilisateur)
             .orElseThrow(() -> new IllegalStateException("Transaction introuvable"));
+        lignes.delier(utilisateur, LigneBancaire.Lien.PONCTUELLE, id);
         repository.delete(transaction);
         return Map.of("supprime", true);
     }

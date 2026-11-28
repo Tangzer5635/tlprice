@@ -3,7 +3,6 @@ package fr.tlprice.controllers;
 import fr.tlprice.entities.ExceptionEcheance;
 import fr.tlprice.entities.OperationRecurrente;
 import fr.tlprice.entities.Utilisateur;
-import fr.tlprice.services.ExceptionEcheanceService;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -22,16 +21,13 @@ public class OperationController {
 
     private final OperationRecurrenteRepository repository;
     private final UtilisateurCourantService utilisateurCourant;
-    private final ExceptionEcheanceService exceptionService;
     private final OperationService operationService;
 
     public OperationController(OperationRecurrenteRepository repository,
                                UtilisateurCourantService utilisateurCourant,
-                               ExceptionEcheanceService exceptionService,
                                OperationService operationService) {
         this.repository = repository;
         this.utilisateurCourant = utilisateurCourant;
-        this.exceptionService = exceptionService;
         this.operationService = operationService;
     }
 
@@ -94,26 +90,4 @@ public class OperationController {
         return repository.save(op);
     }
 
-    /** Ajuste ou annule une occurrence pour une date donnee. */
-    @PostMapping("/{id}/exceptions")
-    public ExceptionEcheance ajuster(@PathVariable Long id,
-                                     @RequestBody Map<String, Object> corps) {
-        String dateStr = (String) corps.get("date");
-        if (dateStr == null) throw new IllegalArgumentException("date manquante");
-        LocalDate date = LocalDate.parse(dateStr);
-        Object montantBrut = corps.get("montantOverride");
-        BigDecimal montant = montantBrut == null ? null : new BigDecimal(montantBrut.toString());
-        boolean annulee = Boolean.TRUE.equals(corps.get("annulee"));
-        return exceptionService.ajusterOuAnnuler(
-            utilisateurCourant.recuperer(), id, date, montant, annulee);
-    }
-
-    /** Reinitialise l occurrence a sa valeur par defaut. */
-    @DeleteMapping("/{id}/exceptions")
-    public Map<String, Boolean> reinitialiser(@PathVariable Long id,
-                                              @RequestParam String date) {
-        exceptionService.reinitialiser(
-            utilisateurCourant.recuperer(), id, LocalDate.parse(date));
-        return Map.of("reinitialise", true);
-    }
 }
