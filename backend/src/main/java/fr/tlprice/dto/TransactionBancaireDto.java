@@ -22,4 +22,12 @@ public class TransactionBancaireDto {
     private boolean dejaImporte;
     private BigDecimal montant;
     private String type;
+    /** Nom de l abonnement devine d apres le libelle, null si ca n en a pas l air. */
+    private String nomAbonnement;
+
+    public TransactionBancaireDto(String reference, String date, String libelle, String libelleAuto,
+                                  Categorie categorieAuto, boolean dejaImporte,
+                                  BigDecimal montant, String type) {
+        this(reference, date, libelle, libelleAuto, categorieAuto, dejaImporte, montant, type, null);
+    }
 }

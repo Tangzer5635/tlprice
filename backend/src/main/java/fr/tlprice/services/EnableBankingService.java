@@ -40,6 +40,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class EnableBankingService {
 
+    /** Garde-fou contre une banque qui renverrait sans fin une continuation_key. */
+    private static final int PAGES_MAX = 30;
+
     private final ConfigBancaireRepository configRepository;
     private final ConnexionBancaireRepository connexionRepository;
     private final EtatAutorisationRepository etatRepository;
@@ -272,25 +275,42 @@ public class EnableBankingService {
         java.time.LocalDate dateFrom = java.time.LocalDate.now().minusDays(Math.min(jours, 90));
         java.time.LocalDate dateTo = java.time.LocalDate.now();
 
-        JsonNode reponse = restClient.get()
-            .uri(uriBuilder -> uriBuilder
-                .path("/accounts/{uid}/transactions")
-                .queryParam("date_from", dateFrom.toString())
-                .queryParam("date_to", dateTo.toString())
-                .queryParam("transaction_status", "BOOK")
-                .build(connexion.getAccountUid()))
-            .header("Authorization", "Bearer " + genererJwt(utilisateur, config))
-            .retrieve()
-            .body(JsonNode.class);
+        // Enable Banking pagine : une page ne contient qu une centaine de
+        // transactions, la suite s obtient avec continuation_key. Sans cette
+        // boucle, on ne voyait que le dernier mois, quelle que soit la periode.
+        List<JsonNode> brutes = new ArrayList<>();
+        String continuation = null;
+        for (int page = 0; page < PAGES_MAX; page++) {
+            final String cle = continuation;
+            JsonNode reponse = restClient.get()
+                .uri(uriBuilder -> {
+                    uriBuilder
+                        .path("/accounts/{uid}/transactions")
+                        .queryParam("date_from", dateFrom.toString())
+                        .queryParam("date_to", dateTo.toString())
+                        .queryParam("transaction_status", "BOOK");
+                    if (cle != null) uriBuilder.queryParam("continuation_key", cle);
+                    return uriBuilder.build(connexion.getAccountUid());
+                })
+                .header("Authorization", "Bearer " + genererJwt(utilisateur, config))
+                .retrieve()
+                .body(JsonNode.class);
+            if (reponse == null) break;
+            if (reponse.get("transactions") != null) {
+                reponse.get("transactions").forEach(brutes::add);
+            }
+            continuation = reponse.path("continuation_key").asText(null);
+            if (continuation == null || continuation.isBlank()) break;
+        }
 
         List<TransactionBancaireDto> transactions = new ArrayList<>();
-        if (reponse != null && reponse.get("transactions") != null) {
+        if (!brutes.isEmpty()) {
             // Pre-charger transactions ponctuelles et operations recurrentes pour deduplication
             List<Transaction> ponctuelles = transactionRepository.findByUtilisateurOrderByDateOperationDesc(utilisateur);
             List<OperationRecurrente> operations = operationRepository.findByUtilisateurAndActiveTrue(utilisateur);
             var regles = reglesService.lister(utilisateur);
 
-            for (JsonNode t : reponse.get("transactions")) {
+            for (JsonNode t : brutes) {
                 String libelle = extraireLibelle(t);
                 String montantStr = t.path("transaction_amount").path("amount").asText(null);
                 if (montantStr == null) continue;
@@ -333,9 +353,13 @@ public class EnableBankingService {
                         && o.getJourDuMois() == dateJour.getDayOfMonth());
                 }
 
+                String nomAbonnement = typeOp == fr.tlprice.entities.TypeOperation.DEBIT
+                    ? AbonnementsConnus.deviner(libelle).orElse(null)
+                    : null;
+
                 transactions.add(new TransactionBancaireDto(
                     reference, date, libelle, libelleAuto, categorieAuto,
-                    dejaImporte, montant, type));
+                    dejaImporte, montant, type, nomAbonnement));
             }
         }
         // Tri le plus recent en tete

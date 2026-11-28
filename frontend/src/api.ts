@@ -131,6 +131,8 @@ export type TransactionBancaire = {
   dejaImporte: boolean;
   montant: number;
   type: "DEBIT" | "CREDIT";
+  /** Nom de l abonnement devine d apres le libelle, null si ca n en a pas l air. */
+  nomAbonnement: string | null;
 };
 
 /** Abonnement repere dans le releve et ajoute au calendrier. */

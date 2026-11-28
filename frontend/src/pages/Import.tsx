@@ -68,6 +68,9 @@ export default function Import() {
   const [categorieEdit, setCategorieEdit] = useState("AUTRE");
   const [message, setMessage] = useState("");
   const [erreur, setErreur] = useState("");
+  // N afficher que les lignes que tlprice suppose etre des abonnements
+  const [abonnementsSeuls, setAbonnementsSeuls] = useState(false);
+  const [ajoutEnCours, setAjoutEnCours] = useState<string | null>(null);
 
   useEffect(() => {
     api.get("/api/banque/statut")
@@ -99,9 +102,54 @@ export default function Import() {
     t.reference ?? (t.date + "|" + t.libelle + "|" + t.montant + "|" + t.type);
 
   const restantes = useMemo(
-    () => transactions.filter((t) => !traitees.has(identifiant(t))),
-    [transactions, traitees]
+    () => transactions.filter((t) =>
+      !traitees.has(identifiant(t)) && (!abonnementsSeuls || t.nomAbonnement !== null)),
+    [transactions, traitees, abonnementsSeuls]
   );
+
+  const nombreAbonnementsProbables = useMemo(
+    () => transactions.filter((t) => t.nomAbonnement !== null && !t.dejaImporte).length,
+    [transactions]
+  );
+
+  /**
+   * Ajout en un clic : operation mensuelle, le meme jour du mois, a partir
+   * de la prochaine echeance. Pour regler la frequence ou le montant, le
+   * bouton « Recurrent » ouvre le formulaire complet.
+   */
+  const ajouterAbonnement = async (t: TransactionBancaire) => {
+    const id = identifiant(t);
+    const libelle = t.libelleAuto ?? t.nomAbonnement ?? t.libelle;
+    setAjoutEnCours(id);
+    setErreur("");
+    try {
+      await api.post("/api/operations", {
+        libelle,
+        montant: t.montant,
+        type: t.type,
+        frequence: "MENSUELLE",
+        jourDuMois: new Date(t.date + "T00:00:00").getDate(),
+        categorie: t.categorieAuto ?? (t.type === "CREDIT" ? "REVENUS" : "ABONNEMENTS"),
+        dateDebut: prochaineDate(t.date, "MENSUELLE"),
+        active: true,
+      });
+      // Les autres occurrences du meme abonnement disparaissent de la liste
+      const nouveau = new Set(traitees);
+      for (const autre of transactions) {
+        if ((autre.libelleAuto ?? autre.nomAbonnement ?? autre.libelle) === libelle
+            && autre.type === t.type) {
+          nouveau.add(identifiant(autre));
+        }
+      }
+      nouveau.add(id);
+      setTraitees(nouveau);
+      setMessage(`${libelle} ajoute aux abonnements (le ${new Date(t.date + "T00:00:00").getDate()} de chaque mois).`);
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Erreur");
+    } finally {
+      setAjoutEnCours(null);
+    }
+  };
 
   // Groupement par date
   const parJour = useMemo(() => {
@@ -261,6 +309,12 @@ export default function Import() {
         ))}
         <button className="bouton-texte" onClick={() => charger(jours)}>Actualiser</button>
         <Link to="/regles" className="bouton-texte">Gerer les regles</Link>
+        <button
+          className={"puce" + (abonnementsSeuls ? " active" : "")}
+          onClick={() => setAbonnementsSeuls(!abonnementsSeuls)}
+        >
+          Abonnements probables ({nombreAbonnementsProbables})
+        </button>
         {restantes.length > 0 && (
           <span className="etiquette">
             {restantes.length} / {transactions.length}
@@ -314,6 +368,11 @@ export default function Import() {
                     >
                       {libelleAffiche}
                       {t.libelleAuto && <em className="badge auto">auto</em>}
+                      {t.nomAbonnement && !t.dejaImporte && (
+                        <em className="badge abonnement" title={"Ressemble a un abonnement : " + t.nomAbonnement}>
+                          abonnement ?
+                        </em>
+                      )}
                       {t.dejaImporte && <em className="badge deja">deja importe</em>}
                     </span>
                   )}
@@ -326,6 +385,14 @@ export default function Import() {
                     {t.type === "DEBIT" ? "−" : "+"} {euros(t.montant)}
                   </span>
                   <span className="actions-import">
+                    <button
+                      className={"bouton petit" + (t.nomAbonnement ? " accent" : " secondaire")}
+                      onClick={() => ajouterAbonnement(t)}
+                      disabled={ajoutEnCours === identifiant(t) || t.dejaImporte}
+                      title="Ajouter comme abonnement mensuel, le meme jour chaque mois"
+                    >
+                      {ajoutEnCours === identifiant(t) ? "Ajout…" : "+ Abonnement"}
+                    </button>
                     <button className="bouton petit" onClick={() => ouvrirModal(t, "recurrent")}>
                       Recurrent
                     </button>

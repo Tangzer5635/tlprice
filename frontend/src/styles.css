@@ -837,6 +837,17 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
   color: var(--credit);
 }
 
+.badge.abonnement {
+  background: color-mix(in srgb, var(--debit) 18%, transparent);
+  color: var(--debit);
+}
+
+.bouton.accent {
+  background: var(--accent);
+  color: var(--papier);
+}
+.bouton.accent:hover { background: color-mix(in srgb, var(--accent) 85%, black); }
+
 .badge.tag {
   background: var(--brume);
   color: var(--encre-douce);
