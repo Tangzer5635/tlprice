@@ -196,6 +196,8 @@ La première commande génère `TLPRICE_CLE_CHIFFREMENT`. La seconde génère le
 
 Le VPS suit la branche `main` : toutes les 2 minutes, un timer systemd (`deploiement.timer`) vérifie GitHub. Si `main` a avancé, il reconstruit l'image et remplace le conteneur, puis envoie une notification sur le téléphone.
 
+Le VPS attend d'abord que la CI GitHub Actions de ce commit soit terminée (tests Maven, build du front). Si un test échoue, le commit n'est pas déployé et une alerte est envoyée ; la version en ligne ne change pas.
+
 Si la construction échoue, l'ancienne version continue de tourner et une alerte est envoyée.
 
 Un `git push` sur `main` suffit donc pour mettre en production.
