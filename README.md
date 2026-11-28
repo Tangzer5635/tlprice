@@ -149,7 +149,7 @@ Aucune bibliothèque de composants n'est utilisée. Le CSS est écrit à la main
 
 ### Infrastructure
 
-Image Docker multi-étapes construite pour `linux/arm64`, tournant sur un Raspberry Pi 3B+ derrière un tunnel Cloudflare.
+Image Docker multi-étapes, tournant sur un VPS (Ubuntu, x86-64) derrière Caddy et Cloudflare.
 
 Un `HEALTHCHECK` surveille la sonde de vivacité, avec un conteneur `autoheal`.
 
@@ -192,22 +192,18 @@ La première commande génère `TLPRICE_CLE_CHIFFREMENT`. La seconde génère le
 
 > ⚠️ La perte de `TLPRICE_CLE_CHIFFREMENT` rend les connexions bancaires et la configuration SMTP définitivement indéchiffrables.
 
-### Raspberry Pi
+### Déploiement automatique
 
-Construis et publie l'image pour l'architecture ARM64 :
+Le VPS suit la branche `main` : toutes les 2 minutes, un timer systemd (`deploiement.timer`) vérifie GitHub. Si `main` a avancé, il reconstruit l'image et remplace le conteneur, puis envoie une notification sur le téléphone.
 
-```bash
-docker buildx build \
-  --platform linux/arm64 \
-  -t <compte>/tlprice:latest \
-  --push .
-```
+Si la construction échoue, l'ancienne version continue de tourner et une alerte est envoyée.
 
-Puis, sur le Raspberry Pi :
+Un `git push` sur `main` suffit donc pour mettre en production.
 
 ```bash
-docker compose pull
-docker compose up -d
+# Sur le VPS
+tail -f /var/log/deploiement.log           # historique des déploiements
+systemctl start deploiement                # vérifier GitHub tout de suite
 ```
 
 Le script `scripts/verifier-prod.sh` contrôle la version en ligne, l'état de santé, les variables d'environnement et les sauvegardes.
