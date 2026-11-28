@@ -51,7 +51,13 @@ public class DetectionAbonnementService {
     /** Abonnements reperes qui ne sont ni deja traites ni deja saisis a la main. */
     public List<AbonnementDetecteDto> nouveaux(Utilisateur utilisateur) {
         var transactions = enableBankingService.listerTransactionsBancaires(utilisateur, JOURS_HISTORIQUE);
-        var candidats = DetectionAbonnements.detecter(transactions, LocalDate.now(PARIS));
+        var candidats = DetectionAbonnements.detecter(transactions, LocalDate.now(PARIS),
+            trace -> log.debug("Detection : {}", trace));
+        log.info("Detection : {} transaction(s) du {} au {}, {} abonnement(s) repere(s)",
+            transactions.size(),
+            transactions.stream().map(t -> t.getDate()).min(String::compareTo).orElse("-"),
+            transactions.stream().map(t -> t.getDate()).max(String::compareTo).orElse("-"),
+            candidats.size());
 
         Set<String> dejaTraites = detecteRepository.findByUtilisateur(utilisateur).stream()
             .map(AbonnementDetecte::getMotif)
@@ -109,7 +115,7 @@ public class DetectionAbonnementService {
     static boolean correspond(OperationRecurrente o, AbonnementDetecteDto c) {
         if (o.getType() != c.type()) return false;
 
-        String tokensBanque = c.motif().substring(c.motif().indexOf('|') + 1);
+        String tokensBanque = DetectionAbonnements.tokensDuMotif(c.motif());
         String motifOperation = NormalisationLibelle.motifDe(o.getLibelle());
         if (o.getLibelle().equalsIgnoreCase(c.libelle())
             || (!motifOperation.isBlank()

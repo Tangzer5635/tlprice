@@ -218,7 +218,7 @@ export default function Calendrier() {
           {detection === "encours" ? "Analyse du releve…" : "Detecter mes abonnements"}
         </button>
         {detection === "fini" && abonnementsAjoutes.length === 0 && (
-          <p className="message-info">Aucun nouvel abonnement : tout est deja dans le calendrier.</p>
+          <p className="message-info">Aucun nouvel abonnement repere sur les 90 derniers jours.</p>
         )}
         {abonnementsAjoutes.length > 0 && (
           <div className="message-info">

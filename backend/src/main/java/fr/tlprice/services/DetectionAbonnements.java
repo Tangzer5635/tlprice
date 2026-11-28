@@ -11,14 +11,16 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.function.Consumer;
 
 /**
  * Repere, dans l historique bancaire, les mouvements qui reviennent a
  * intervalle regulier : abonnements, prelevements, salaire.
  *
  * Logique pure, sans base ni reseau, pour rester testable :
- *  1. on regroupe les transactions par libelle normalise (et par sens) ;
- *  2. un groupe est mensuel si chaque ecart entre deux occurrences tombe
+ *  1. on regroupe les transactions de meme sens dont les libelles partagent
+ *     l essentiel de leurs mots, puis on separe les montants eloignes ;
+ *  2. une serie est mensuelle si chaque ecart entre deux occurrences tombe
  *     entre 26 et 35 jours, hebdomadaire s il tombe entre 6 et 8 jours ;
  *  3. le montant doit rester stable — sinon c est un commerce frequente
  *     (supermarche, boulangerie), pas un abonnement ;
@@ -41,36 +43,120 @@ public final class DetectionAbonnements {
 
     public static List<AbonnementDetecteDto> detecter(List<TransactionBancaireDto> transactions,
                                                       LocalDate aujourdhui) {
-        Map<String, List<TransactionBancaireDto>> groupes = new LinkedHashMap<>();
-        for (TransactionBancaireDto t : transactions) {
-            String motif = cle(t);
-            if (motif == null) continue;
-            groupes.computeIfAbsent(motif, k -> new ArrayList<>()).add(t);
-        }
+        return detecter(transactions, aujourdhui, trace -> {});
+    }
 
+    /**
+     * Meme detection, en racontant a {@code trace} le sort de chaque serie :
+     * sert au diagnostic quand un abonnement evident n est pas reconnu.
+     */
+    public static List<AbonnementDetecteDto> detecter(List<TransactionBancaireDto> transactions,
+                                                      LocalDate aujourdhui,
+                                                      Consumer<String> trace) {
         List<AbonnementDetecteDto> resultat = new ArrayList<>();
-        for (var entree : groupes.entrySet()) {
-            analyser(entree.getKey(), entree.getValue(), aujourdhui).ifPresent(resultat::add);
+        for (Groupe groupe : regrouper(transactions)) {
+            for (List<TransactionBancaireDto> serie : separerParMontant(groupe.membres)) {
+                BigDecimal montant = serie.get(serie.size() - 1).getMontant();
+                String motif = groupe.type + "|" + String.join(" ", groupe.tokens)
+                    + "|" + montant.setScale(0, RoundingMode.HALF_UP).toPlainString();
+                analyser(motif, serie, aujourdhui, trace).ifPresent(resultat::add);
+            }
         }
         resultat.sort(Comparator.comparing(AbonnementDetecteDto::prochaineDate));
         return resultat;
     }
 
-    /** Cle de regroupement : sens + tokens du libelle (celui d une regle apprise en priorite). */
-    static String cle(TransactionBancaireDto t) {
-        String source = t.getLibelleAuto() != null ? t.getLibelleAuto() : t.getLibelle();
-        String motif = NormalisationLibelle.motifDe(source);
-        if (motif.isBlank()) return null;
-        return ("CREDIT".equals(t.getType()) ? "CREDIT" : "DEBIT") + "|" + motif;
+    /** Partie « mots du marchand » d un motif TYPE|tokens|montant. */
+    static String tokensDuMotif(String motif) {
+        return motif.split("\\|")[1];
+    }
+
+    /** Transactions de meme sens dont les libelles se ressemblent. */
+    static final class Groupe {
+        final String type;
+        /** Mots communs a tous les membres : le nom du marchand, sans les references. */
+        List<String> tokens;
+        final List<TransactionBancaireDto> membres = new ArrayList<>();
+
+        Groupe(String type, List<String> tokens) {
+            this.type = type;
+            this.tokens = tokens;
+        }
+    }
+
+    /**
+     * Les banques glissent dans le libelle des references qui changent a
+     * chaque echeance (numero de mandat, d echeance, de facture) :
+     * « PRLV SEPA FREE MOBILE FMABCD ECH/051126 ». Un regroupement a
+     * l identique ne verrait donc jamais deux fois le meme abonnement.
+     * On rapproche plutot les libelles qui partagent l essentiel de leurs mots.
+     */
+    static List<Groupe> regrouper(List<TransactionBancaireDto> transactions) {
+        List<Groupe> groupes = new ArrayList<>();
+        for (TransactionBancaireDto t : transactions) {
+            if (t.getMontant() == null || t.getMontant().signum() == 0
+                || t.getDate() == null || t.getDate().isBlank()) continue;
+            String source = t.getLibelleAuto() != null ? t.getLibelleAuto() : t.getLibelle();
+            List<String> tokens = NormalisationLibelle.tokens(source);
+            if (tokens.isEmpty()) continue;
+            String type = "CREDIT".equals(t.getType()) ? "CREDIT" : "DEBIT";
+
+            Groupe meilleur = null;
+            int meilleurScore = 0;
+            for (Groupe g : groupes) {
+                if (!g.type.equals(type)) continue;
+                int communs = (int) tokens.stream().filter(g.tokens::contains).count();
+                int plusPetit = Math.min(tokens.size(), g.tokens.size());
+                boolean proche = communs >= Math.min(2, plusPetit) && communs * 2 >= plusPetit;
+                if (proche && communs > meilleurScore) {
+                    meilleur = g;
+                    meilleurScore = communs;
+                }
+            }
+            if (meilleur == null) {
+                meilleur = new Groupe(type, new ArrayList<>(tokens));
+                groupes.add(meilleur);
+            } else {
+                meilleur.tokens.retainAll(tokens);
+            }
+            meilleur.membres.add(t);
+        }
+        return groupes;
+    }
+
+    /**
+     * Un meme marchand peut porter plusieurs abonnements (deux offres Apple,
+     * l assurance auto et l assurance habitation) : on separe les montants
+     * eloignes de plus de 15 %. Chaque serie est rendue dans l ordre des dates.
+     */
+    static List<List<TransactionBancaireDto>> separerParMontant(List<TransactionBancaireDto> membres) {
+        List<TransactionBancaireDto> tries = new ArrayList<>(membres);
+        tries.sort(Comparator.comparing(TransactionBancaireDto::getMontant));
+        List<List<TransactionBancaireDto>> series = new ArrayList<>();
+        List<TransactionBancaireDto> courante = null;
+        BigDecimal plancher = null;
+        for (TransactionBancaireDto t : tries) {
+            if (courante == null
+                || t.getMontant().compareTo(plancher.multiply(ECART_MAX_PLUSIEURS)) > 0) {
+                courante = new ArrayList<>();
+                series.add(courante);
+                plancher = t.getMontant();
+            }
+            courante.add(t);
+        }
+        for (List<TransactionBancaireDto> serie : series) {
+            serie.sort(Comparator.comparing(TransactionBancaireDto::getDate));
+        }
+        return series;
     }
 
     private static Optional<AbonnementDetecteDto> analyser(String motif,
-                                                           List<TransactionBancaireDto> groupe,
-                                                           LocalDate aujourdhui) {
+                                                           List<TransactionBancaireDto> serie,
+                                                           LocalDate aujourdhui,
+                                                           Consumer<String> trace) {
         // Une occurrence par jour : deux debits identiques le meme jour ne font pas un rythme.
         TreeMap<LocalDate, TransactionBancaireDto> parJour = new TreeMap<>();
-        for (TransactionBancaireDto t : groupe) {
-            if (t.getDate() == null || t.getDate().isBlank()) continue;
+        for (TransactionBancaireDto t : serie) {
             parJour.putIfAbsent(LocalDate.parse(t.getDate()), t);
         }
         if (parJour.size() < 2) return Optional.empty();
@@ -80,6 +166,8 @@ public final class DetectionAbonnements {
         for (int i = 1; i < dates.size(); i++) {
             ecarts.add(ChronoUnit.DAYS.between(dates.get(i - 1), dates.get(i)));
         }
+        String resume = motif + " dates=" + dates + " montants="
+            + parJour.values().stream().map(t -> t.getMontant().toPlainString()).toList();
 
         Frequence frequence;
         if (ecarts.stream().allMatch(e -> e >= MENSUEL_MIN && e <= MENSUEL_MAX)) {
@@ -88,14 +176,22 @@ public final class DetectionAbonnements {
                    && ecarts.stream().allMatch(e -> e >= HEBDO_MIN && e <= HEBDO_MAX)) {
             frequence = Frequence.HEBDOMADAIRE;
         } else {
+            trace.accept("rejete (rythme " + ecarts + ") " + resume);
             return Optional.empty();
         }
 
-        if (!montantStable(parJour.values(), dates.size())) return Optional.empty();
+        if (!montantStable(parJour.values(), dates.size())) {
+            trace.accept("rejete (montant variable) " + resume);
+            return Optional.empty();
+        }
 
         LocalDate derniere = dates.get(dates.size() - 1);
         long retardMax = frequence == Frequence.MENSUELLE ? 40 : 10;
-        if (ChronoUnit.DAYS.between(derniere, aujourdhui) > retardMax) return Optional.empty();
+        if (ChronoUnit.DAYS.between(derniere, aujourdhui) > retardMax) {
+            trace.accept("rejete (plus d occurrence recente) " + resume);
+            return Optional.empty();
+        }
+        trace.accept("retenu " + frequence + " " + resume);
 
         TransactionBancaireDto reference = parJour.lastEntry().getValue();
         TypeOperation type = "CREDIT".equals(reference.getType())
@@ -108,7 +204,7 @@ public final class DetectionAbonnements {
             : (type == TypeOperation.CREDIT ? Categorie.REVENUS : Categorie.ABONNEMENTS);
         String libelle = reference.getLibelleAuto() != null
             ? reference.getLibelleAuto()
-            : joliLibelle(motif.substring(motif.indexOf('|') + 1));
+            : joliLibelle(tokensDuMotif(motif));
 
         return Optional.of(new AbonnementDetecteDto(
             motif, libelle, reference.getMontant(), type, frequence, jourDuMois,
@@ -119,7 +215,6 @@ public final class DetectionAbonnements {
         BigDecimal min = null, max = null;
         for (TransactionBancaireDto t : occurrences) {
             BigDecimal m = t.getMontant();
-            if (m == null || m.signum() == 0) return false;
             min = min == null ? m : min.min(m);
             max = max == null ? m : max.max(m);
         }
@@ -136,6 +231,6 @@ public final class DetectionAbonnements {
             if (sb.length() > 0) sb.append(' ');
             sb.append(Character.toUpperCase(mots[i].charAt(0))).append(mots[i].substring(1));
         }
-        return sb.toString();
+        return sb.length() > 0 ? sb.toString() : "Abonnement";
     }
 }

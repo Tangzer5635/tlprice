@@ -50,6 +50,35 @@ class DetectionAbonnementsTest {
     }
 
     @Test
+    @DisplayName("Une reference qui change a chaque echeance n empeche pas la detection")
+    void referenceVariable() {
+        var resultat = DetectionAbonnements.detecter(List.of(
+            debit("2026-09-08", "PRLV SEPA FREE MOBILE FMXKQZ ECH/080926 ID EMETTEUR/FRZZZ RUM/ABQWE", "19.99"),
+            debit("2026-10-08", "PRLV SEPA FREE MOBILE FMPLRT ECH/081026 ID EMETTEUR/FRZZZ RUM/ABQWE", "19.99"),
+            debit("2026-11-07", "PRLV SEPA FREE MOBILE FMHGWA ECH/071126 ID EMETTEUR/FRZZZ RUM/ABQWE", "19.99")
+        ), AUJOURDHUI);
+
+        assertThat(resultat).hasSize(1);
+        assertThat(resultat.get(0).libelle()).startsWith("Free Mobile");
+        assertThat(resultat.get(0).jourDuMois()).isEqualTo(7);
+    }
+
+    @Test
+    @DisplayName("Deux abonnements chez le meme marchand donnent deux operations")
+    void deuxAbonnementsMemeMarchand() {
+        var resultat = DetectionAbonnements.detecter(List.of(
+            debit("2026-10-14", "PAIEMENT CB APPLE.COM/BILL ITUNES.COM", "0.99"),
+            debit("2026-10-20", "PAIEMENT CB APPLE.COM/BILL ITUNES.COM", "9.99"),
+            debit("2026-11-14", "PAIEMENT CB APPLE.COM/BILL ITUNES.COM", "0.99"),
+            debit("2026-11-20", "PAIEMENT CB APPLE.COM/BILL ITUNES.COM", "9.99")
+        ), AUJOURDHUI);
+
+        assertThat(resultat).extracting(AbonnementDetecteDto::montant)
+            .containsExactlyInAnyOrder(new BigDecimal("0.99"), new BigDecimal("9.99"));
+        assertThat(resultat).extracting(AbonnementDetecteDto::motif).doesNotHaveDuplicates();
+    }
+
+    @Test
     @DisplayName("Des courses au montant variable ne sont pas un abonnement")
     void montantVariableIgnore() {
         var resultat = DetectionAbonnements.detecter(List.of(
