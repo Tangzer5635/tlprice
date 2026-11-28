@@ -101,14 +101,33 @@ class RaccourciIntegrationTest {
     }
 
     @Test
-    @Order(4)
+    @Order(31)
+    void cleCopieeMaladroitementAcceptee() throws Exception {
+        // « Bearer » tape en double, guillemets : la cle est retrouvee quand meme.
+        mvc.perform(post("/api/raccourci/paiement").header("Authorization", "Bearer Bearer \"" + cle + "\"")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"montant\":\"3,20\",\"marchand\":\"Cafe\"}"))
+            .andExpect(status().isCreated());
+        // Repli sans en-tete : la cle dans le corps JSON.
+        mvc.perform(post("/api/raccourci/paiement")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"montant\":\"4,10\",\"marchand\":\"Kiosque\",\"cle\":\"" + cle + "\"}"))
+            .andExpect(status().isCreated());
+        mvc.perform(post("/api/raccourci/paiement").header("Authorization", "Bearer tlp_inconnueinconnueinconnue")
+                .contentType(MediaType.APPLICATION_JSON).content(PAIEMENT))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Cle inconnue")));
+    }
+
+    @Test
+    @Order(40)
     void laCleNOuvreRienDAutre() throws Exception {
         mvc.perform(get("/api/transactions").header("Authorization", "Bearer " + cle))
             .andExpect(status().isUnauthorized());
     }
 
     @Test
-    @Order(5)
+    @Order(50)
     void cleRevoqueeRefusee() throws Exception {
         mvc.perform(delete("/api/raccourci/cle").session(session).with(csrf()))
             .andExpect(status().isOk());

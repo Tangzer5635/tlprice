@@ -3,6 +3,8 @@ package fr.tlprice.controllers;
 import fr.tlprice.entities.Transaction;
 import fr.tlprice.services.RaccourciService;
 import fr.tlprice.services.UtilisateurCourantService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -23,6 +25,8 @@ import java.util.Map;
 @RequestMapping("/api/raccourci")
 public class RaccourciController {
 
+    private static final Logger log = LoggerFactory.getLogger(RaccourciController.class);
+
     private final RaccourciService raccourciService;
     private final UtilisateurCourantService utilisateurCourant;
 
@@ -36,13 +40,26 @@ public class RaccourciController {
     public ResponseEntity<Map<String, Object>> paiement(
             @RequestHeader(value = "Authorization", required = false) String autorisation,
             @RequestBody Map<String, Object> corps) {
-        String cle = autorisation != null && autorisation.regionMatches(true, 0, "Bearer ", 0, 7)
-            ? autorisation.substring(7).strip()
-            : null;
+        // Saisie sur un telephone, la valeur de l en-tete arrive souvent abimee :
+        // « Bearer Bearer tlp_... », espace oublie, guillemets... On cherche
+        // simplement la cle dedans. Repli : un champ "cle" dans le corps JSON.
+        String cle = extraireCle(autorisation);
+        if (cle == null && corps.get("cle") != null) cle = extraireCle(corps.get("cle").toString());
+
+        if (cle == null) {
+            String raison = autorisation == null
+                ? "Aucune cle recue : ajoute l en-tete Authorization (ou un champ cle dans le JSON)."
+                : "Cle mal formee : la valeur doit contenir la cle tlp_... copiee depuis Reglages.";
+            log.info("Raccourci refuse : {}", autorisation == null ? "pas d en-tete" : "format");
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", raison));
+        }
         var utilisateur = raccourciService.authentifier(cle);
         if (utilisateur.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(Map.of("message", "Cle tlprice invalide ou revoquee."));
+            String apercu = cle.substring(0, Math.min(10, cle.length()));
+            log.info("Raccourci refuse : cle inconnue {}...", apercu);
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message",
+                "Cle inconnue (" + apercu + "...) : elle a ete remplacee ou revoquee. "
+                    + "Recopie la cle actuelle depuis Reglages."));
         }
         Transaction t = raccourciService.enregistrerPaiement(utilisateur.get(), corps);
         // Reponse courte : le Raccourci peut l afficher en notification.
@@ -52,6 +69,16 @@ public class RaccourciController {
             "montant", t.getMontant(),
             "message", t.getLibelle() + " : " + t.getMontant().toPlainString().replace('.', ',')
                 + " EUR ajoute a tlprice"));
+    }
+
+    private static final java.util.regex.Pattern MOTIF_CLE =
+        java.util.regex.Pattern.compile("tlp_[A-Za-z0-9_-]{20,}");
+
+    /** Premiere cle tlp_... trouvee dans le texte, ou null. */
+    static String extraireCle(String texte) {
+        if (texte == null) return null;
+        var m = MOTIF_CLE.matcher(texte);
+        return m.find() ? m.group() : null;
     }
 
     @GetMapping("/cle")
