@@ -133,6 +133,20 @@ export type TransactionBancaire = {
   type: "DEBIT" | "CREDIT";
 };
 
+/** Abonnement repere dans le releve et ajoute au calendrier. */
+export type AbonnementDetecte = {
+  motif: string;
+  libelle: string;
+  montant: number;
+  type: "DEBIT" | "CREDIT";
+  frequence: "MENSUELLE" | "HEBDOMADAIRE" | "ANNUELLE";
+  jourDuMois: number | null;
+  categorie: string;
+  prochaineDate: string;
+  occurrences: string[];
+  operationId: number | null;
+};
+
 export type RegleRenommage = {
   id: number;
   motif: string;

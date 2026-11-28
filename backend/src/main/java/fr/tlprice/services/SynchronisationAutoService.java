@@ -42,19 +42,22 @@ public class SynchronisationAutoService {
     private final RapprochementService rapprochementService;
     private final HistoriqueSoldeService historiqueService;
     private final PushService pushService;
+    private final DetectionAbonnementService detectionAbonnements;
 
     public SynchronisationAutoService(ParametresRepository parametresRepository,
                                       ConnexionBancaireRepository connexionRepository,
                                       EnableBankingService enableBankingService,
                                       RapprochementService rapprochementService,
                                       HistoriqueSoldeService historiqueService,
-                                      PushService pushService) {
+                                      PushService pushService,
+                                      DetectionAbonnementService detectionAbonnements) {
         this.parametresRepository = parametresRepository;
         this.connexionRepository = connexionRepository;
         this.enableBankingService = enableBankingService;
         this.rapprochementService = rapprochementService;
         this.historiqueService = historiqueService;
         this.pushService = pushService;
+        this.detectionAbonnements = detectionAbonnements;
     }
 
     /**
@@ -90,6 +93,9 @@ public class SynchronisationAutoService {
                     log.warn("Rapprochement auto echoue pour {} : {}",
                         utilisateur.getEmail(), e.getMessage());
                 }
+                // Un nouvel abonnement est apparu sur le releve : on l ajoute
+                // au calendrier pour que la projection en tienne compte.
+                ajouterAbonnements(utilisateur);
             } catch (Exception e) {
                 log.warn("Synchronisation auto echouee pour {} : {}",
                     utilisateur.getEmail(), e.getMessage());
@@ -99,6 +105,26 @@ public class SynchronisationAutoService {
                         + "derniere synchro reussie.",
                     "/banque");
             }
+        }
+    }
+
+    private void ajouterAbonnements(Utilisateur utilisateur) {
+        try {
+            var ajoutes = detectionAbonnements.ajouterNouveaux(utilisateur);
+            if (ajoutes.isEmpty()) return;
+            String noms = ajoutes.stream()
+                .map(a -> a.libelle())
+                .limit(3)
+                .reduce((a, b) -> a + ", " + b)
+                .orElse("");
+            if (ajoutes.size() > 3) noms += "...";
+            pushService.envoyer(utilisateur,
+                ajoutes.size() == 1 ? "Nouvel abonnement detecte" : ajoutes.size() + " abonnements detectes",
+                noms + " : ajoute(s) au calendrier.",
+                "/calendrier");
+        } catch (Exception e) {
+            log.warn("Detection des abonnements echouee pour {} : {}",
+                utilisateur.getEmail(), e.getMessage());
         }
     }
 

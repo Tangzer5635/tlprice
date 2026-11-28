@@ -688,6 +688,17 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
   margin: 10px 0;
 }
 
+.detection-abonnements { margin: 12px 0; }
+.liste-abonnements { list-style: none; margin: 8px 0 4px; padding: 0; color: var(--encre); }
+.liste-abonnements li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 4px 0;
+}
+.liste-abonnements li span:first-child { flex: 1; }
+.liste-abonnements .note { margin: 0; }
+
 .vide { color: var(--encre-douce); font-style: italic; }
 .attente { color: var(--encre-douce); padding: 40px 0; text-align: center; }
 

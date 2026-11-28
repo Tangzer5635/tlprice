@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, euros, JourCalendrier, Mouvement, formatLocal } from "../api";
+import { api, euros, AbonnementDetecte, JourCalendrier, Mouvement, formatLocal } from "../api";
 import FeuilleBasse from "../components/FeuilleBasse";
 
 type Mode = "civil" | "paie";
@@ -44,6 +44,26 @@ export default function Calendrier() {
   };
 
   useEffect(charger, [annee, mois]);
+
+  // ---- Detection des abonnements ----
+  // La synchro bancaire les ajoute deja toute seule ; ce bouton sert a
+  // lancer l analyse tout de suite et a voir ce qui a ete ajoute.
+  const [detection, setDetection] = useState<"repos" | "encours" | "fini">("repos");
+  const [abonnementsAjoutes, setAbonnementsAjoutes] = useState<AbonnementDetecte[]>([]);
+
+  const detecterAbonnements = async () => {
+    setDetection("encours");
+    setErreur("");
+    try {
+      const ajoutes: AbonnementDetecte[] = await api.post("/api/abonnements/detecter");
+      setAbonnementsAjoutes(ajoutes);
+      setDetection("fini");
+      if (ajoutes.length > 0) charger();
+    } catch (e) {
+      setDetection("repos");
+      setErreur(e instanceof Error ? e.message : "Erreur");
+    }
+  };
 
   // ---- Bandeau recap ----
   const recap = useMemo(() => {
@@ -192,6 +212,38 @@ export default function Calendrier() {
       </section>
 
       {erreur && <p className="message-erreur">{erreur}</p>}
+
+      <section className="detection-abonnements">
+        <button className="bouton secondaire" onClick={detecterAbonnements} disabled={detection === "encours"}>
+          {detection === "encours" ? "Analyse du releve…" : "Detecter mes abonnements"}
+        </button>
+        {detection === "fini" && abonnementsAjoutes.length === 0 && (
+          <p className="message-info">Aucun nouvel abonnement : tout est deja dans le calendrier.</p>
+        )}
+        {abonnementsAjoutes.length > 0 && (
+          <div className="message-info">
+            <strong>
+              {abonnementsAjoutes.length === 1
+                ? "1 abonnement ajoute au calendrier"
+                : `${abonnementsAjoutes.length} abonnements ajoutes au calendrier`}
+            </strong>
+            <ul className="liste-abonnements">
+              {abonnementsAjoutes.map((a) => (
+                <li key={a.motif}>
+                  <span>{a.libelle}</span>
+                  <span className={a.type === "DEBIT" ? "texte-debit" : "texte-credit"}>
+                    {a.type === "DEBIT" ? "− " : "+ "}{euros(a.montant)}
+                  </span>
+                  <span className="note">
+                    {a.frequence === "MENSUELLE" ? `le ${a.jourDuMois} du mois` : "chaque semaine"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="note">Une erreur ? Supprime-le dans l onglet Recurrent : il ne reviendra pas.</p>
+          </div>
+        )}
+      </section>
 
       <div
         className="calendrier"

@@ -4,9 +4,12 @@ import fr.tlprice.dto.BanqueDto;
 import fr.tlprice.dto.TransactionBancaireDto;
 import fr.tlprice.dto.StatutBanqueDto;
 import fr.tlprice.entities.Compte;
+import fr.tlprice.services.DetectionAbonnementService;
 import fr.tlprice.services.EnableBankingService;
 import fr.tlprice.services.HistoriqueSoldeService;
 import fr.tlprice.services.UtilisateurCourantService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -19,7 +22,10 @@ import java.util.Map;
 @RequestMapping("/api/banque")
 public class BanqueController {
 
+    private static final Logger log = LoggerFactory.getLogger(BanqueController.class);
+
     private final EnableBankingService enableBankingService;
+    private final DetectionAbonnementService detectionAbonnements;
     private final HistoriqueSoldeService historique;
     private final UtilisateurCourantService utilisateurCourant;
     private final String redirectUrl;
@@ -27,10 +33,12 @@ public class BanqueController {
     public BanqueController(EnableBankingService enableBankingService,
                             HistoriqueSoldeService historique,
                             UtilisateurCourantService utilisateurCourant,
+                            DetectionAbonnementService detectionAbonnements,
                             @Value("${tlprice.redirect-url}") String redirectUrl) {
         this.enableBankingService = enableBankingService;
         this.historique = historique;
         this.utilisateurCourant = utilisateurCourant;
+        this.detectionAbonnements = detectionAbonnements;
         this.redirectUrl = redirectUrl;
     }
 
@@ -124,6 +132,13 @@ public class BanqueController {
         var utilisateur = utilisateurCourant.recuperer();
         Compte compte = enableBankingService.synchroniser(utilisateur);
         historique.capturer(utilisateur);
+        // Les abonnements apparus sur le releve rejoignent le calendrier.
+        // Un echec ici ne doit pas faire echouer la synchro du solde.
+        try {
+            detectionAbonnements.ajouterNouveaux(utilisateur);
+        } catch (Exception e) {
+            log.warn("Detection des abonnements echouee : {}", e.getMessage());
+        }
         return compte;
     }
 }
