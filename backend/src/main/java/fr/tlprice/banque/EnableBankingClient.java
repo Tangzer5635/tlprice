@@ -13,6 +13,7 @@ import fr.tlprice.repositories.ConfigBancaireRepository;
 import fr.tlprice.services.ChiffrementService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 
 import java.security.KeyFactory;
@@ -29,8 +30,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * Chaque utilisateur a sa propre application Enable Banking (Application ID
  * + cle privee) : chaque appel est signe avec LES identifiants de CET
  * utilisateur, par un JWT RS256.
+ *
+ * Transactionnel en lecture : la cle privee chiffree est stockee en « large
+ * object » PostgreSQL, qui ne se lit qu a l interieur d une transaction.
  */
 @Component
+@Transactional(readOnly = true)
 public class EnableBankingClient {
 
     /** Garde-fou contre une banque qui renverrait sans fin une continuation_key. */

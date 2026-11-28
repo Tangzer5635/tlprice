@@ -105,10 +105,12 @@ public class RapprochementService {
                 .map(RegleRenommage::getLibelleFinal).findFirst().orElse(null));
 
         int misesAJour = 0;
+        int liees = 0;
         for (var a : appariements) {
             // Montant different sans libelle reconnu : trop incertain pour lier.
             if (a.confiance() == MoteurRapprochement.Confiance.PROBABLE && a.montantDifferent()) continue;
             lier(a.ligne(), LigneBancaire.Lien.ECHEANCE, a.echeance().getOperationId(), a.echeance().getDate());
+            liees++;
             if (a.confiance() == MoteurRapprochement.Confiance.CERTAIN && a.montantDifferent()
                 && !a.echeance().getDate().isBefore(aujourdhui.minusDays(JOURS_MISE_A_JOUR))
                 && mettreAJourMontant(utilisateur, a)) {
@@ -116,8 +118,8 @@ public class RapprochementService {
             }
         }
 
-        Bilan bilan = new Bilan(depenses.size(), appariements.size(), misesAJour);
-        if (depenses.size() + appariements.size() > 0) {
+        Bilan bilan = new Bilan(depenses.size(), liees, misesAJour);
+        if (depenses.size() + liees > 0) {
             log.info("Rapprochement {} : {} depense(s) debitee(s), {} echeance(s) liee(s), {} montant(s) mis a jour",
                 utilisateur.getEmail(), bilan.depensesDebitees(), bilan.echeancesLiees(), misesAJour);
         }

@@ -65,9 +65,12 @@ public class LignesBancairesService {
     @Transactional
     public int rafraichir(Utilisateur utilisateur, int jours) {
         ConnexionBancaire connexion = connexions.connexionValide(utilisateur);
-        LocalDate aujourdhui = LocalDate.now(PARIS);
+        // Date du jour vue par la banque (UTC) : juste apres minuit a Paris,
+        // demander « jusqu a aujourd hui » heure de Paris serait une date
+        // future pour elle, et certaines banques refusent alors la requete.
+        LocalDate jusqua = LocalDate.now(java.time.ZoneOffset.UTC);
         List<JsonNode> brutes = client.transactions(utilisateur, connexion.getAccountUid(),
-            aujourdhui.minusDays(Math.min(jours, JOURS_MAX)), aujourdhui);
+            jusqua.minusDays(Math.min(jours, JOURS_MAX)), jusqua);
 
         List<LigneBancaire> recues = convertir(utilisateur, brutes);
         if (recues.isEmpty()) return 0;
