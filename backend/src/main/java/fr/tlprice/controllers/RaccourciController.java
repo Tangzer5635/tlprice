@@ -1,6 +1,7 @@
 package fr.tlprice.controllers;
 
 import fr.tlprice.entities.Transaction;
+import fr.tlprice.services.NotificationPaiementService;
 import fr.tlprice.services.RaccourciService;
 import fr.tlprice.services.UtilisateurCourantService;
 import org.slf4j.Logger;
@@ -29,11 +30,14 @@ public class RaccourciController {
 
     private final RaccourciService raccourciService;
     private final UtilisateurCourantService utilisateurCourant;
+    private final NotificationPaiementService notificationPaiement;
 
     public RaccourciController(RaccourciService raccourciService,
-                               UtilisateurCourantService utilisateurCourant) {
+                               UtilisateurCourantService utilisateurCourant,
+                               NotificationPaiementService notificationPaiement) {
         this.raccourciService = raccourciService;
         this.utilisateurCourant = utilisateurCourant;
+        this.notificationPaiement = notificationPaiement;
     }
 
     @PostMapping("/paiement")
@@ -61,14 +65,29 @@ public class RaccourciController {
                 "Cle inconnue (" + apercu + "...) : elle a ete remplacee ou revoquee. "
                     + "Recopie la cle actuelle depuis Reglages."));
         }
-        Transaction t = raccourciService.enregistrerPaiement(utilisateur.get(), corps);
-        // Reponse courte : le Raccourci peut l afficher en notification.
-        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
-            "id", t.getId(),
-            "libelle", t.getLibelle(),
-            "montant", t.getMontant(),
-            "message", t.getLibelle() + " : " + t.getMontant().toPlainString().replace('.', ',')
-                + " EUR ajoute a tlprice"));
+        RaccourciService.Resultat resultat = raccourciService.enregistrerPaiement(utilisateur.get(), corps);
+        Transaction t = resultat.transaction();
+
+        // Notification sur les appareils abonnes, une seule fois par paiement
+        // (un double envoi du Raccourci ne redeclenche pas de notification).
+        NotificationPaiementService.Reste reste = resultat.nouveau()
+            ? notificationPaiement.notifier(utilisateur.get(), t)
+            : null;
+
+        // Reponse courte : le Raccourci peut aussi l afficher.
+        Map<String, Object> reponse = new LinkedHashMap<>();
+        reponse.put("id", t.getId());
+        reponse.put("libelle", t.getLibelle());
+        reponse.put("montant", t.getMontant());
+        String message = t.getLibelle() + " : " + t.getMontant().toPlainString().replace('.', ',')
+            + " EUR ajoute au calendrier";
+        if (reste != null) {
+            reponse.put("resteAujourdhui", reste.aujourdhui());
+            reponse.put("resteFinDeMois", reste.finDeMois());
+            message += ". " + reste.texte();
+        }
+        reponse.put("message", message);
+        return ResponseEntity.status(HttpStatus.CREATED).body(reponse);
     }
 
     private static final java.util.regex.Pattern MOTIF_CLE =

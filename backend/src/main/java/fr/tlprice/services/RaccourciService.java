@@ -108,8 +108,11 @@ public class RaccourciService {
      * de renommage apprises a l import : « CARREFOUR CITY » devient « Courses »
      * avec sa categorie si une regle existe.
      */
+    /** La depense, et false si c etait un double envoi deja enregistre. */
+    public record Resultat(Transaction transaction, boolean nouveau) {}
+
     @Transactional
-    public Transaction enregistrerPaiement(Utilisateur utilisateur, Map<String, Object> corps) {
+    public Resultat enregistrerPaiement(Utilisateur utilisateur, Map<String, Object> corps) {
         BigDecimal montant = PaiementsApplePay.lireMontant(corps.get("montant"))
             .orElseThrow(() -> new IllegalArgumentException(
                 "Montant illisible : " + corps.get("montant")));
@@ -134,7 +137,7 @@ public class RaccourciService {
             .findFirst();
         if (doublon.isPresent()) {
             log.info("Paiement Apple Pay en double ignore ({} {})", montant, marchand);
-            return doublon.get();
+            return new Resultat(doublon.get(), false);
         }
 
         Transaction t = new Transaction();
@@ -153,7 +156,7 @@ public class RaccourciService {
 
         Transaction enregistree = transactionRepository.save(t);
         log.info("Paiement Apple Pay enregistre : {} {}", montant, t.getLibelle());
-        return enregistree;
+        return new Resultat(enregistree, true);
     }
 
     private static String texte(Object valeur) {

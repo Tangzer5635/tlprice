@@ -85,7 +85,11 @@ class RaccourciIntegrationTest {
         mvc.perform(post("/api/raccourci/paiement").header("Authorization", "Bearer " + cle)
                 .contentType(MediaType.APPLICATION_JSON).content(PAIEMENT))
             .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.libelle").value("Boulangerie Paul"));
+            .andExpect(jsonPath("$.libelle").value("Boulangerie Paul"))
+            // Ce qu il reste, une fois la depense comptee (compte vide : -12,50).
+            .andExpect(jsonPath("$.resteAujourdhui").value(-12.50))
+            .andExpect(jsonPath("$.resteFinDeMois").exists())
+            .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Il te reste")));
 
         // Le meme paiement renvoye aussitot (double declenchement iOS) n est pas compte deux fois.
         mvc.perform(post("/api/raccourci/paiement").header("Authorization", "Bearer " + cle)
