@@ -2,7 +2,7 @@ import { FormEvent, useState } from "react";
 import type { Categorie } from "../../lib/categories";
 import { formatLocal, lireMontant, type Frequence } from "../../lib/format";
 import type { Operation, Sens } from "../../lib/types";
-import { Bouton, Champ, Message, SelecteurCategorie } from "../ui";
+import { Bouton, Champ, ChoixCompte, Message, SelecteurCategorie } from "../ui";
 
 /** Ce que le formulaire envoie a l API (sans l id). */
 export type SaisieOperation = Omit<Operation, "id">;
@@ -28,6 +28,7 @@ export default function FormulaireOperation({ initiale, preremplie, libelleValid
   const [categorie, setCategorie] = useState<Categorie>(depart?.categorie ?? "AUTRE");
   const [dateDebut, setDateDebut] = useState(depart?.dateDebut ?? formatLocal(new Date()));
   const [dateFin, setDateFin] = useState(depart?.dateFin ?? "");
+  const [compteId, setCompteId] = useState<number | null>(depart?.compteId ?? null);
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState("");
 
@@ -51,6 +52,7 @@ export default function FormulaireOperation({ initiale, preremplie, libelleValid
         dateDebut,
         dateFin: dateFin || null,
         active: initiale?.active ?? true,
+        compteId,
       });
     } catch (err) {
       setErreur(err instanceof Error ? err.message : "Erreur");
@@ -88,6 +90,7 @@ export default function FormulaireOperation({ initiale, preremplie, libelleValid
       <Champ libelle="Categorie">
         <SelecteurCategorie valeur={categorie} onChange={setCategorie} />
       </Champ>
+      <ChoixCompte valeur={compteId} onChange={setCompteId} />
       <Champ libelle={initiale ? "A partir du" : "Premiere echeance"}>
         <input type="date" value={dateDebut} onChange={(e) => setDateDebut(e.target.value)} required />
       </Champ>

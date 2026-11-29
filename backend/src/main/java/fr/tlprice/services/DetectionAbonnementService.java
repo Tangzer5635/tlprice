@@ -87,6 +87,7 @@ public class DetectionAbonnementService {
             op.setCategorie(c.categorie());
             op.setDateDebut(c.prochaineDate());
             op.setActive(true);
+            op.setCompteId(c.compteId());
             op = operationRepository.save(op);
             memoriser(utilisateur, c.motif(), op.getId());
             ajoutes.add(c.avecOperation(op.getId()));

@@ -8,8 +8,9 @@ import lombok.Setter;
 import java.time.OffsetDateTime;
 
 /**
- * La session Enable Banking active d un utilisateur : identifiant de
- * session, uid du compte bancaire et fin de validite du consentement.
+ * Une session Enable Banking : l acces DSP2 a UNE banque, pour 90 jours.
+ * Un utilisateur en a une par banque (Credit Mutuel, Revolut...). Les
+ * comptes partages par la banque sont dans la table compte (connexionId).
  */
 @Entity
 @Table(name = "connexion_bancaire")
@@ -22,17 +23,24 @@ public class ConnexionBancaire {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne(optional = false)
-    @JoinColumn(name = "utilisateur_id", nullable = false, unique = true)
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "utilisateur_id", nullable = false)
     // Jamais serialise : l utilisateur porte le hash du mot de passe.
     @com.fasterxml.jackson.annotation.JsonIgnore
     private Utilisateur utilisateur;
 
     @Column(nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String sessionId;
 
-    @Column(nullable = false)
+    /** Ancien champ (un seul compte par connexion), garde pour l historique. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String accountUid;
+
+    private String nomBanque;
+
+    @Column(length = 10)
+    private String paysBanque;
 
     @Column(nullable = false)
     private OffsetDateTime validUntil;

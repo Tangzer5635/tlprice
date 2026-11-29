@@ -1,8 +1,10 @@
 package fr.tlprice.banque;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import fr.tlprice.comptes.ComptesService;
 import fr.tlprice.dto.TransactionBancaireDto;
 import fr.tlprice.entities.*;
+import fr.tlprice.repositories.CompteRepository;
 import fr.tlprice.repositories.LigneBancaireRepository;
 import fr.tlprice.repositories.OperationRecurrenteRepository;
 import fr.tlprice.repositories.TransactionRepository;
@@ -42,16 +44,21 @@ public class LignesBancairesService {
     private final TransactionRepository transactions;
     private final OperationRecurrenteRepository operations;
     private final RegleRenommageService regles;
+    private final CompteRepository comptes;
+    private final ComptesService comptesService;
 
     public LignesBancairesService(ConnexionBancaireService connexions, EnableBankingClient client,
                                   LigneBancaireRepository lignes, TransactionRepository transactions,
-                                  OperationRecurrenteRepository operations, RegleRenommageService regles) {
+                                  OperationRecurrenteRepository operations, RegleRenommageService regles,
+                                  CompteRepository comptes, ComptesService comptesService) {
         this.connexions = connexions;
         this.client = client;
         this.lignes = lignes;
         this.transactions = transactions;
         this.operations = operations;
         this.regles = regles;
+        this.comptes = comptes;
+        this.comptesService = comptesService;
     }
 
     // ==================== Rafraichissement ====================
@@ -64,26 +71,39 @@ public class LignesBancairesService {
      */
     @Transactional
     public int rafraichir(Utilisateur utilisateur, int jours) {
-        ConnexionBancaire connexion = connexions.connexionValide(utilisateur);
         // Date du jour vue par la banque (UTC) : juste apres minuit a Paris,
         // demander « jusqu a aujourd hui » heure de Paris serait une date
         // future pour elle, et certaines banques refusent alors la requete.
         LocalDate jusqua = LocalDate.now(java.time.ZoneOffset.UTC);
-        List<JsonNode> brutes = client.transactions(utilisateur, connexion.getAccountUid(),
-            jusqua.minusDays(Math.min(jours, JOURS_MAX)), jusqua);
+        LocalDate depuis = jusqua.minusDays(Math.min(jours, JOURS_MAX));
+        int nouvelles = 0;
+        RuntimeException derniere = null;
+        for (ConnexionBancaire cx : connexions.connexionsValides(utilisateur)) {
+            for (Compte compte : comptes.findByConnexionId(cx.getId())) {
+                if (compte.getUidBancaire() == null || !compte.isActif()) continue;
+                try {
+                    nouvelles += enregistrer(compte,
+                        convertir(utilisateur, client.transactions(utilisateur, compte.getUidBancaire(), depuis, jusqua)));
+                } catch (RuntimeException e) {
+                    derniere = e;
+                }
+            }
+        }
+        if (nouvelles == 0 && derniere != null) throw derniere;
+        return nouvelles;
+    }
 
-        List<LigneBancaire> recues = convertir(utilisateur, brutes);
+    /** Met le cache d un compte a jour ; les liens deja etablis sont conserves. */
+    private int enregistrer(Compte compte, List<LigneBancaire> recues) {
         if (recues.isEmpty()) return 0;
-
         Map<String, LigneBancaire> existantes = lignes
-            .findByUtilisateurAndReferenceIn(utilisateur,
-                recues.stream().map(LigneBancaire::getReference).toList())
+            .findByCompteIdAndReferenceIn(compte.getId(), recues.stream().map(LigneBancaire::getReference).toList())
             .stream().collect(Collectors.toMap(LigneBancaire::getReference, Function.identity()));
-
         int nouvelles = 0;
         for (LigneBancaire recue : recues) {
             LigneBancaire cible = existantes.get(recue.getReference());
             if (cible == null) {
+                recue.setCompteId(compte.getId());
                 lignes.save(recue);
                 nouvelles++;
             } else {
@@ -173,6 +193,7 @@ public class LignesBancairesService {
         List<Transaction> ponctuelles = transactions.findByUtilisateurOrderByDateOperationDesc(utilisateur);
         List<OperationRecurrente> actives = operations.findByUtilisateurAndActiveTrue(utilisateur);
         List<RegleRenommage> reglesApprises = regles.lister(utilisateur);
+        long principalId = comptesService.principal(utilisateur).getId();
 
         List<TransactionBancaireDto> resultat = new ArrayList<>();
         for (LigneBancaire l : lignes(utilisateur, jours)) {
@@ -187,8 +208,8 @@ public class LignesBancairesService {
                 regle != null ? regle.getCategorie()
                     : nomAbonnement != null ? AbonnementsConnus.categorie(nomAbonnement) : null,
                 regle != null ? regle.getId() : null,
-                l.getLien() != null || equivalentExiste(l, ponctuelles, actives),
-                l.isIgnoree(), l.getMontant(), l.getType().name(), nomAbonnement));
+                l.getLien() != null || equivalentExiste(l, ponctuelles, actives, principalId),
+                l.isIgnoree(), l.getMontant(), l.getType().name(), nomAbonnement, l.getCompteId()));
         }
         return resultat;
     }
@@ -199,12 +220,14 @@ public class LignesBancairesService {
      * signale que la ligne est deja connue.
      */
     private static boolean equivalentExiste(LigneBancaire l, List<Transaction> ponctuelles,
-                                            List<OperationRecurrente> actives) {
+                                            List<OperationRecurrente> actives, long principalId) {
         boolean ponctuelle = ponctuelles.stream().anyMatch(p ->
-            p.getDateOperation().equals(l.getDateOperation()) && p.getType() == l.getType()
+            ComptesService.effectif(p.getCompteId(), principalId) == l.getCompteId()
+                && p.getDateOperation().equals(l.getDateOperation()) && p.getType() == l.getType()
                 && p.getMontant().compareTo(l.getMontant()) == 0);
         return ponctuelle || actives.stream().anyMatch(o ->
-            o.getType() == l.getType() && o.getMontant().compareTo(l.getMontant()) == 0
+            ComptesService.effectif(o.getCompteId(), principalId) == l.getCompteId()
+                && o.getType() == l.getType() && o.getMontant().compareTo(l.getMontant()) == 0
                 && o.getFrequence() == Frequence.MENSUELLE && o.getJourDuMois() != null
                 && o.getJourDuMois() == l.getDateOperation().getDayOfMonth());
     }

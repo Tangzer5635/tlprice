@@ -78,4 +78,7 @@ public class Transaction {
 
     /** Date a laquelle la banque a debite la depense (rapprochement automatique). */
     private LocalDate debiteeLe;
+
+    /** Compte auquel appartient l element (null = compte principal). */
+    private Long compteId;
 }

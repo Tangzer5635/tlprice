@@ -6,11 +6,12 @@ import { jourLong, prochaineDate } from "../lib/format";
 import type { TransactionBancaire } from "../lib/types";
 import { useAction, useChargement } from "../hooks/useChargement";
 import { useStatutBanque } from "../hooks/useStatutBanque";
+import { useComptes, type Selection } from "../hooks/useComptes";
 import FeuilleBasse from "../components/FeuilleBasse";
 import FormulaireOperation, { type SaisieOperation } from "../components/operations/FormulaireOperation";
 import FormulairePonctuel, { type SaisiePonctuelle } from "../components/import/FormulairePonctuel";
 import LigneImport from "../components/import/LigneImport";
-import { Bouton, Chargement, EnTetePage, Message, Puces, Vide } from "../components/ui";
+import { Bouton, Chargement, EnTetePage, Message, Puces, SelecteurCompte, Vide } from "../components/ui";
 
 type Formulaire = { mode: "recurrent" | "ponctuel"; ligne: TransactionBancaire };
 
@@ -33,6 +34,10 @@ export default function Import() {
   const [formulaire, setFormulaire] = useState<Formulaire | null>(null);
   const [message, setMessage] = useState("");
   const action = useAction();
+  const comptes = useComptes();
+  // Filtre propre a l import : par defaut les lignes de tous les comptes.
+  const [compteFiltre, setCompteFiltre] = useState<Selection>("tous");
+  const avecBanque = comptes.actifs.filter((c) => !c.manuel);
 
   const { donnees: lignes, chargement, erreur, recharger } = useChargement<TransactionBancaire[]>(
     () => api.get("/api/banque/transactions?jours=" + jours),
@@ -40,8 +45,9 @@ export default function Import() {
   );
 
   const visibles = useMemo(
-    () => (lignes ?? []).filter((l) => (voirIgnorees || !l.ignoree) && (!abonnementsSeuls || l.nomAbonnement !== null)),
-    [lignes, voirIgnorees, abonnementsSeuls]
+    () => (lignes ?? []).filter((l) => (voirIgnorees || !l.ignoree) && (!abonnementsSeuls || l.nomAbonnement !== null)
+      && (compteFiltre === "tous" || l.compteId === compteFiltre)),
+    [lignes, voirIgnorees, abonnementsSeuls, compteFiltre]
   );
   const probables = (lignes ?? []).filter((l) => l.nomAbonnement !== null && !l.dejaImporte && !l.ignoree).length;
 
@@ -85,6 +91,7 @@ export default function Import() {
         dateDebut: prochaineDate(ligne.date, "MENSUELLE"),
         dateFin: null,
         active: true,
+        compteId: ligne.compteId,
       });
       setMessage(`${nomPropose(ligne)} ajoute aux abonnements (le ${jour} de chaque mois).`);
       await recharger();
@@ -157,6 +164,7 @@ export default function Import() {
         actions={<Bouton variante="texte" onClick={actualiser} occupe={action.occupe}>Recharger depuis la banque</Bouton>}
       />
 
+      <SelecteurCompte comptes={avecBanque} valeur={compteFiltre} onChange={setCompteFiltre} />
       <Puces<number>
         etiquette="Periode"
         valeur={jours}
@@ -185,6 +193,7 @@ export default function Import() {
               <LigneImport
                 key={l.id}
                 ligne={l}
+                nomCompte={avecBanque.length > 1 && compteFiltre === "tous" ? comptes.nomDe(l.compteId) : undefined}
                 enRenommage={enRenommage === l.id}
                 occupe={action.occupe}
                 onRenommer={() => setEnRenommage(l.id)}
@@ -225,6 +234,7 @@ export default function Import() {
                 categorie: categorieProposee(formulaire.ligne),
                 // Apres l occurrence deja debitee : pas de double comptage.
                 dateDebut: prochaineDate(formulaire.ligne.date, "MENSUELLE"),
+                compteId: formulaire.ligne.compteId,
               }}
               onValider={validerRecurrent}
             />
@@ -236,6 +246,7 @@ export default function Import() {
                 type: formulaire.ligne.type,
                 categorie: categorieProposee(formulaire.ligne),
                 dateOperation: formulaire.ligne.date,
+                compteId: formulaire.ligne.compteId,
               }}
               onValider={validerPonctuel}
             />

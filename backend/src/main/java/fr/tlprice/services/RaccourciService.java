@@ -44,13 +44,16 @@ public class RaccourciService {
     private final CleRaccourciRepository cleRepository;
     private final TransactionRepository transactionRepository;
     private final RegleRenommageService reglesService;
+    private final fr.tlprice.comptes.ComptesService comptes;
 
     public RaccourciService(CleRaccourciRepository cleRepository,
                             TransactionRepository transactionRepository,
-                            RegleRenommageService reglesService) {
+                            RegleRenommageService reglesService,
+                            fr.tlprice.comptes.ComptesService comptes) {
         this.cleRepository = cleRepository;
         this.transactionRepository = transactionRepository;
         this.reglesService = reglesService;
+        this.comptes = comptes;
     }
 
     // ==================== Cle personnelle ====================
@@ -118,7 +121,6 @@ public class RaccourciService {
                 "Montant illisible : " + corps.get("montant")));
 
         String marchand = texte(corps.get("marchand"));
-        if (marchand == null) marchand = texte(corps.get("carte"));
         if (marchand == null) marchand = "Paiement Apple Pay";
         if (marchand.length() > 200) marchand = marchand.substring(0, 200);
 
@@ -149,6 +151,8 @@ public class RaccourciService {
         t.setOrigine(ORIGINE_APPLE_PAY);
         t.setLibelleOrigine(marchand);
         t.setRecuLe(maintenant);
+        // Le Raccourci peut envoyer le nom de la carte Wallet : carte Revolut -> compte Revolut.
+        t.setCompteId(comptes.compteDeCarte(utilisateur, texte(corps.get("carte"))).getId());
 
         Optional<RegleRenommage> regle = reglesService.appliquer(utilisateur, marchand);
         t.setLibelle(regle.map(RegleRenommage::getLibelleFinal).orElse(marchand));

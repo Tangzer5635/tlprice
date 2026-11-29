@@ -24,7 +24,7 @@ import java.time.LocalDate;
  */
 @Entity
 @Table(name = "ligne_bancaire",
-       uniqueConstraints = @UniqueConstraint(columnNames = {"utilisateur_id", "reference"}))
+       uniqueConstraints = @UniqueConstraint(columnNames = {"compte_id", "reference"}))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -40,6 +40,10 @@ public class LigneBancaire {
     @JoinColumn(name = "utilisateur_id", nullable = false)
     @com.fasterxml.jackson.annotation.JsonIgnore
     private Utilisateur utilisateur;
+
+    /** Compte bancaire d ou vient la ligne. */
+    @Column(nullable = false)
+    private Long compteId;
 
     /** Identifiant fourni par la banque, ou empreinte stable a defaut. */
     @Column(nullable = false, length = 200)

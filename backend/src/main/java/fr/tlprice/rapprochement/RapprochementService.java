@@ -1,6 +1,7 @@
 package fr.tlprice.rapprochement;
 
 import fr.tlprice.banque.LignesBancairesService;
+import fr.tlprice.comptes.ComptesService;
 import fr.tlprice.dto.MouvementDto;
 import fr.tlprice.entities.*;
 import fr.tlprice.repositories.LigneBancaireRepository;
@@ -48,10 +49,12 @@ public class RapprochementService {
     private final EcheanceService echeances;
     private final RegleRenommageService regles;
     private final PushService push;
+    private final ComptesService comptes;
 
     public RapprochementService(LignesBancairesService lignesBancaires, LigneBancaireRepository lignes,
                                 TransactionRepository transactions, OperationRecurrenteRepository operations,
-                                EcheanceService echeances, RegleRenommageService regles, PushService push) {
+                                EcheanceService echeances, RegleRenommageService regles, PushService push,
+                                ComptesService comptes) {
         this.lignesBancaires = lignesBancaires;
         this.lignes = lignes;
         this.transactions = transactions;
@@ -59,6 +62,7 @@ public class RapprochementService {
         this.echeances = echeances;
         this.regles = regles;
         this.push = push;
+        this.comptes = comptes;
     }
 
     public record Bilan(int depensesDebitees, int echeancesLiees, int operationsMisesAJour) {}
@@ -72,10 +76,17 @@ public class RapprochementService {
                 && !l.getDateOperation().isBefore(aujourdhui.minusDays(JOURS_ANALYSE)))
             .toList();
         Set<LigneBancaire> consommees = new HashSet<>();
+        long principalId = comptes.principal(utilisateur).getId();
 
-        // 1. Depenses en attente
+        // 1. Depenses en attente, chacune contre les debits de SON compte
         List<Transaction> enAttente = transactions.findByUtilisateurAndDebiteeEnBanqueFalse(utilisateur);
-        Map<Long, LigneBancaire> depenses = MoteurRapprochement.apparierDepenses(enAttente, libres, consommees);
+        Map<Long, LigneBancaire> depenses = new HashMap<>();
+        for (Long compteId : comptesDes(libres)) {
+            depenses.putAll(MoteurRapprochement.apparierDepenses(
+                enAttente.stream().filter(t -> ComptesService.effectif(t.getCompteId(), principalId) == compteId).toList(),
+                libres.stream().filter(l -> l.getCompteId().equals(compteId)).toList(),
+                consommees));
+        }
         for (Transaction t : enAttente) {
             LigneBancaire l = depenses.get(t.getId());
             if (l == null) continue;
@@ -99,10 +110,16 @@ public class RapprochementService {
             .toList();
 
         List<RegleRenommage> reglesApprises = regles.lister(utilisateur);
-        var appariements = MoteurRapprochement.apparierEcheances(attendues, libres, consommees,
-            l -> reglesApprises.stream()
-                .filter(r -> NormalisationLibelle.matche(r.getMotif(), l.getLibelle()))
-                .map(RegleRenommage::getLibelleFinal).findFirst().orElse(null));
+        List<MoteurRapprochement.Appariement> appariements = new ArrayList<>();
+        for (Long compteId : comptesDes(libres)) {
+            appariements.addAll(MoteurRapprochement.apparierEcheances(
+                attendues.stream().filter(e -> ComptesService.effectif(e.getCompteId(), principalId) == compteId).toList(),
+                libres.stream().filter(l -> l.getCompteId().equals(compteId)).toList(),
+                consommees,
+                l -> reglesApprises.stream()
+                    .filter(r -> NormalisationLibelle.matche(r.getMotif(), l.getLibelle()))
+                    .map(RegleRenommage::getLibelleFinal).findFirst().orElse(null)));
+        }
 
         int misesAJour = 0;
         int liees = 0;
@@ -143,6 +160,12 @@ public class RapprochementService {
         push.envoyer(utilisateur, operation.getLibelle() + " a change de montant",
             euros(ancien) + " → " + euros(nouveau) + ". Le calendrier est mis a jour.", "/operations");
         return true;
+    }
+
+    private static Set<Long> comptesDes(List<LigneBancaire> lignes) {
+        Set<Long> ids = new LinkedHashSet<>();
+        lignes.forEach(l -> ids.add(l.getCompteId()));
+        return ids;
     }
 
     private void lier(LigneBancaire l, LigneBancaire.Lien lien, Long id, LocalDate date) {

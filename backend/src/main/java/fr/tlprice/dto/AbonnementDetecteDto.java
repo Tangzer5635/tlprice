@@ -28,10 +28,11 @@ public record AbonnementDetecteDto(
     Categorie categorie,
     LocalDate prochaineDate,
     List<LocalDate> occurrences,
-    Long operationId
+    Long operationId,
+    Long compteId
 ) {
     public AbonnementDetecteDto avecOperation(Long id) {
         return new AbonnementDetecteDto(motif, libelle, montant, type, frequence,
-            jourDuMois, categorie, prochaineDate, occurrences, id);
+            jourDuMois, categorie, prochaineDate, occurrences, id, compteId);
     }
 }

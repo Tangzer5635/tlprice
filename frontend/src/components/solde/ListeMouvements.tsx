@@ -17,6 +17,8 @@ type Props = {
   mouvements: Mouvement[];
   /** Suppression d une depense en attente (Apple Pay ou import). */
   onSupprimerDepense?: (m: Mouvement) => void;
+  /** Vue « Tous » : nom du compte de chaque mouvement. */
+  nomCompte?: (id: number | null) => string;
 };
 
 /**
@@ -24,7 +26,7 @@ type Props = {
  * telephone, une liste plate de quarante lignes ne dit plus quel jour est
  * charge.
  */
-export default function ListeMouvements({ mouvements, onSupprimerDepense }: Props) {
+export default function ListeMouvements({ mouvements, onSupprimerDepense, nomCompte }: Props) {
   const parJour = useMemo(() => {
     const groupes = new Map<string, Mouvement[]>();
     for (const m of mouvements) {
@@ -57,6 +59,7 @@ export default function ListeMouvements({ mouvements, onSupprimerDepense }: Prop
                 <span className={"mouvement-barre " + (m.type === "DEBIT" ? "barre-debit" : "barre-credit")} />
                 <span className="mouvement-libelle">
                   {m.libelle}
+                  {nomCompte && <span className="detail-frequence"> · {nomCompte(m.compteId)}</span>}
                   {m.origine === "TRANSACTION" && <Badge>pas encore debitee</Badge>}
                   {m.origine === "SCENARIO" && <Badge variante="auto">scenario</Badge>}
                 </span>

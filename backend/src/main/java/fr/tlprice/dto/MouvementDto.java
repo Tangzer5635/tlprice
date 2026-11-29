@@ -29,9 +29,17 @@ public class MouvementDto {
     private BigDecimal montantOriginal;
     /** id de la depense en attente (origine TRANSACTION), pour pouvoir la supprimer. */
     private Long transactionId;
+    /** Compte concerne (null = compte principal). */
+    private Long compteId;
+
+    public MouvementDto(LocalDate date, String libelle, BigDecimal montant, TypeOperation type,
+                        Categorie categorie, String origine, Long operationId, BigDecimal montantOriginal,
+                        Long transactionId) {
+        this(date, libelle, montant, type, categorie, origine, operationId, montantOriginal, transactionId, null);
+    }
 
     public MouvementDto(LocalDate date, String libelle, BigDecimal montant, TypeOperation type,
                         Categorie categorie, String origine, Long operationId, BigDecimal montantOriginal) {
-        this(date, libelle, montant, type, categorie, origine, operationId, montantOriginal, null);
+        this(date, libelle, montant, type, categorie, origine, operationId, montantOriginal, null, null);
     }
 }

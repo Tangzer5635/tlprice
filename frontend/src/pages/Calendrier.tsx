@@ -3,10 +3,11 @@ import { api } from "../lib/client";
 import { NOMS_MOIS } from "../lib/format";
 import type { JourCalendrier } from "../lib/types";
 import { useChargement } from "../hooks/useChargement";
+import { useComptes } from "../hooks/useComptes";
 import BilanMois from "../components/calendrier/BilanMois";
 import DetailJour from "../components/calendrier/DetailJour";
 import GrilleMois from "../components/calendrier/GrilleMois";
-import { Message } from "../components/ui";
+import { Message, SelecteurCompte } from "../components/ui";
 
 /** Le mois civil, jour par jour, avec le solde de fin de journee. */
 export default function Calendrier() {
@@ -15,9 +16,12 @@ export default function Calendrier() {
   const [mois, setMois] = useState(maintenant.getMonth() + 1);
   const [jourOuvert, setJourOuvert] = useState<JourCalendrier | null>(null);
 
-  const { donnees: jours, erreur } = useChargement<JourCalendrier[]>(
-    () => api.get(`/api/calendrier/${annee}/${String(mois).padStart(2, "0")}`),
-    [annee, mois]
+  const comptes = useComptes();
+  const { donnees: jours, erreur } = useChargement<JourCalendrier[] | null>(
+    () => comptes.pret
+      ? api.get(`/api/calendrier/${annee}/${String(mois).padStart(2, "0")}` + (comptes.parametre ? "?" + comptes.parametre : ""))
+      : Promise.resolve(null),
+    [annee, mois, comptes.parametre, comptes.pret]
   );
 
   const naviguer = (delta: number) => {
@@ -34,6 +38,7 @@ export default function Calendrier() {
         <button className="fleche" onClick={() => naviguer(1)} aria-label="Mois suivant">›</button>
       </div>
 
+      <SelecteurCompte comptes={comptes.actifs} valeur={comptes.selection} onChange={comptes.choisir} />
       <BilanMois jours={jours ?? []} />
       <Message type="erreur">{erreur}</Message>
       <GrilleMois jours={jours ?? []} onNaviguer={naviguer} onChoisirJour={setJourOuvert} />

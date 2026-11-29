@@ -141,11 +141,13 @@ export default function BlocApplePay() {
             comme valeur <code>Bearer tlp_…</code> (bouton « Generer ma cle » ci-dessus).
           </li>
           <li>
-            <strong>Corps de la requete</strong> = <code>JSON</code>, ajoute deux champs
+            <strong>Corps de la requete</strong> = <code>JSON</code>, ajoute trois champs
             de type Texte :
             <ul>
               <li><code>montant</code> → touche le champ, choisis la variable <em>Entree du raccourci</em>, puis la propriete <strong>Montant</strong></li>
               <li><code>marchand</code> → <em>Entree du raccourci</em>, propriete <strong>Commercant</strong></li>
+              <li><code>carte</code> → <em>Entree du raccourci</em>, propriete <strong>Carte ou pass</strong> :
+                la depense va sur le compte de cette carte (mots a regler dans Reglages → Comptes)</li>
             </ul>
           </li>
           <li>

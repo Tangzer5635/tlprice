@@ -7,8 +7,10 @@ const rythme = (op: Operation) =>
     : op.frequence === "HEBDOMADAIRE" ? "chaque semaine" : "chaque annee";
 
 /** Une operation recurrente dans la liste, avec ses actions. */
-export default function LigneOperation({ operation, onModifier, onBasculer, onSupprimer }: {
+export default function LigneOperation({ operation, nomCompte, onModifier, onBasculer, onSupprimer }: {
   operation: Operation;
+  /** Renseigne quand il y a plusieurs comptes. */
+  nomCompte?: string;
   onModifier: () => void;
   onBasculer: () => void;
   onSupprimer: () => void;
@@ -18,6 +20,7 @@ export default function LigneOperation({ operation, onModifier, onBasculer, onSu
       <span className="mouvement-libelle">{operation.libelle}</span>
       <span className="detail-frequence">
         {rythme(operation)} · {libelleCategorie(operation.categorie)}
+        {nomCompte && <> · {nomCompte}</>}
       </span>
       <Montant valeur={operation.montant} type={operation.type} />
       <span className="actions-ligne">

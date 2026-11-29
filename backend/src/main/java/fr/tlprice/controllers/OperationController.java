@@ -22,13 +22,16 @@ public class OperationController {
     private final OperationRecurrenteRepository repository;
     private final UtilisateurCourantService utilisateurCourant;
     private final OperationService operationService;
+    private final fr.tlprice.comptes.ComptesService comptes;
 
     public OperationController(OperationRecurrenteRepository repository,
                                UtilisateurCourantService utilisateurCourant,
-                               OperationService operationService) {
+                               OperationService operationService,
+                               fr.tlprice.comptes.ComptesService comptes) {
         this.repository = repository;
         this.utilisateurCourant = utilisateurCourant;
         this.operationService = operationService;
+        this.comptes = comptes;
     }
 
     @GetMapping
@@ -38,8 +41,10 @@ public class OperationController {
 
     @PostMapping
     public OperationRecurrente creer(@RequestBody @Valid OperationRecurrente operation) {
+        var utilisateur = utilisateurCourant.recuperer();
         operation.setId(null);
-        operation.setUtilisateur(utilisateurCourant.recuperer());
+        operation.setUtilisateur(utilisateur);
+        operation.setCompteId(comptes.resoudre(utilisateur, operation.getCompteId()).getId());
         return repository.save(operation);
     }
 
@@ -58,6 +63,7 @@ public class OperationController {
         operation.setDateDebut(modif.getDateDebut());
         operation.setDateFin(modif.getDateFin());
         operation.setActive(modif.isActive());
+        operation.setCompteId(comptes.resoudre(utilisateur, modif.getCompteId()).getId());
         return repository.save(operation);
     }
 

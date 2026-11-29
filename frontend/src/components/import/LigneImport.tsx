@@ -5,6 +5,8 @@ import RenommageLigne from "./RenommageLigne";
 
 type Props = {
   ligne: TransactionBancaire;
+  /** Nom du compte, quand plusieurs comptes sont melanges. */
+  nomCompte?: string;
   enRenommage: boolean;
   occupe: boolean;
   onRenommer: () => void;
@@ -36,6 +38,7 @@ export default function LigneImport(p: Props) {
       ) : (
         <span className="mouvement-libelle libelle-cliquable" title={l.libelle + " (toucher pour renommer)"} onClick={p.onRenommer}>
           {nomAffiche}
+          {p.nomCompte && <span className="detail-frequence"> · {p.nomCompte}</span>}
           {l.libelleAuto && <Badge variante="auto">auto</Badge>}
           {l.nomAbonnement && !l.dejaImporte && (
             <Badge variante="abonnement" titre={"Ressemble a un abonnement : " + l.nomAbonnement}>abonnement ?</Badge>

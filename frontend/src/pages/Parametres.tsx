@@ -3,6 +3,7 @@ import BlocApplePay from "../components/reglages/BlocApplePay";
 import BlocMotDePasse from "../components/reglages/BlocMotDePasse";
 import BlocApparence from "../components/reglages/BlocApparence";
 import BlocBanque from "../components/reglages/BlocBanque";
+import BlocComptes from "../components/reglages/BlocComptes";
 import BlocNotifications from "../components/reglages/BlocNotifications";
 import BlocRecapEmail from "../components/reglages/BlocRecapEmail";
 import { Chargement, EnTetePage, Message } from "../components/ui";
@@ -17,6 +18,7 @@ export default function Parametres() {
       <Message type="erreur">{erreur}</Message>
 
       <BlocApparence />
+      <BlocComptes />
       <BlocBanque />
       {parametres ? (
         <>

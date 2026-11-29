@@ -112,11 +112,19 @@ public class BanqueController {
         return connexion.recupererStatut(utilisateur);
     }
 
+    /** Retire une banque : ses comptes restent, en comptes manuels. */
+    @DeleteMapping("/connexions/{id}")
+    public StatutBanqueDto deconnecter(@PathVariable Long id) {
+        var utilisateur = utilisateurCourant.recuperer();
+        connexion.deconnecter(utilisateur, id);
+        return connexion.recupererStatut(utilisateur);
+    }
+
     // ==================== Synchronisation ====================
 
     /** Solde, transactions recentes, rapprochement, abonnements, historique. */
     @PostMapping("/synchroniser")
-    public Compte synchroniser() {
+    public List<Compte> synchroniser() {
         return synchronisation.synchroniser(utilisateurCourant.recuperer());
     }
 

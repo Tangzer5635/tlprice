@@ -21,8 +21,9 @@ public class HistoriqueController {
     }
 
     @GetMapping
-    public List<PointHistoriqueDto> lire(@RequestParam(defaultValue = "60") int jours) {
-        return historique.lire(utilisateurCourant.recuperer(), jours);
+    public List<PointHistoriqueDto> lire(@RequestParam(defaultValue = "60") int jours,
+                                         @RequestParam(required = false) Long compte) {
+        return historique.lire(utilisateurCourant.recuperer(), jours, compte);
     }
 
 }
