@@ -49,6 +49,21 @@ public class OperationService {
     @Transactional
     public Map<String, Object> supprimer(Utilisateur utilisateur, Long id) {
         OperationRecurrente operation = obligatoire(utilisateur, id);
+        // Un virement part en entier : sans son debit, le credit n aurait plus de sens.
+        Long partenaire = operation.getVirementPartenaireId();
+        if (partenaire != null) {
+            operation.setVirementPartenaireId(null);
+            operations.findByIdAndUtilisateur(partenaire, utilisateur).ifPresent(p -> {
+                p.setVirementPartenaireId(null);
+                operations.saveAndFlush(p);
+                supprimerSeule(utilisateur, p);
+            });
+        }
+        return supprimerSeule(utilisateur, operation);
+    }
+
+    private Map<String, Object> supprimerSeule(Utilisateur utilisateur, OperationRecurrente operation) {
+        Long id = operation.getId();
         long ajustements = exceptions.countByOperation(operation);
         exceptions.deleteByOperation(operation);
         int delies = lignes.delier(utilisateur, LigneBancaire.Lien.ECHEANCE, id);

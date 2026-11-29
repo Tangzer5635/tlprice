@@ -73,6 +73,8 @@ export type Operation = {
   dateFin: string | null;
   active: boolean;
   compteId: number | null;
+  /** Virement entre comptes : l operation jumelle sur l autre compte. */
+  virementPartenaireId?: number | null;
 };
 
 export type LigneScenario = {

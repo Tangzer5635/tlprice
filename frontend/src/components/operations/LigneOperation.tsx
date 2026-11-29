@@ -1,6 +1,6 @@
 import { libelleCategorie } from "../../lib/categories";
 import type { Operation } from "../../lib/types";
-import { Bouton, Montant } from "../ui";
+import { Badge, Bouton, Montant } from "../ui";
 
 const rythme = (op: Operation) =>
   op.frequence === "MENSUELLE" ? "le " + op.jourDuMois + " du mois"
@@ -17,7 +17,10 @@ export default function LigneOperation({ operation, nomCompte, onModifier, onBas
 }) {
   return (
     <li className={"carte-ligne" + (operation.active ? "" : " inactive")}>
-      <span className="mouvement-libelle">{operation.libelle}</span>
+      <span className="mouvement-libelle">
+        {operation.libelle}
+        {operation.virementPartenaireId && <Badge variante="auto">virement</Badge>}
+      </span>
       <span className="detail-frequence">
         {rythme(operation)} · {libelleCategorie(operation.categorie)}
         {nomCompte && <> · {nomCompte}</>}

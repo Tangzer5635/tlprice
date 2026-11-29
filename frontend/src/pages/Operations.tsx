@@ -17,8 +17,12 @@ export default function Operations() {
   /** Change apres un ajout pour remettre le formulaire a zero. */
   const [cleFormulaire, setCleFormulaire] = useState(0);
 
-  const ajouter = async (saisie: SaisieOperation) => {
-    await api.post("/api/operations", saisie);
+  const ajouter = async ({ versCompteId, ...saisie }: SaisieOperation) => {
+    if (versCompteId !== undefined) {
+      await api.post("/api/operations/virement", { ...saisie, depuis: saisie.compteId, vers: versCompteId });
+    } else {
+      await api.post("/api/operations", saisie);
+    }
     setCleFormulaire((c) => c + 1);
     await recharger();
   };
@@ -39,7 +43,8 @@ export default function Operations() {
   /** Prevenir avant de supprimer, chiffres a l appui. */
   const supprimer = (op: Operation) =>
     action.executer(async () => {
-      let question = "Supprimer « " + op.libelle + " » ?";
+      let question = "Supprimer « " + op.libelle + " » ?"
+        + (op.virementPartenaireId ? "\nC est un virement : le debit et le credit seront supprimes tous les deux." : "");
       try {
         const impact = await api.get("/api/operations/" + op.id + "/impact");
         const pertes: string[] = [];

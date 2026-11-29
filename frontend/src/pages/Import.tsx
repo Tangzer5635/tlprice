@@ -105,14 +105,20 @@ export default function Import() {
     await recharger();
   };
 
-  const validerPonctuel = async (saisie: SaisiePonctuelle) => {
+  const validerPonctuel = async ({ versCompteManuel, ...saisie }: SaisiePonctuelle) => {
     if (!formulaire) return;
     // La ligne vient de la banque : la depense est deja debitee.
     const t = await api.post("/api/transactions", { ...saisie, debiteeEnBanque: true });
+    // Virement vers un livret saisi a la main : on reporte le montant sur son solde.
+    const livret = comptes.comptes.find((c) => c.id === versCompteManuel);
+    if (livret) {
+      await api.put("/api/comptes/" + livret.id, { solde: Math.round((Number(livret.solde) + saisie.montant) * 100) / 100 });
+      await comptes.recharger();
+    }
     await apprendre(formulaire.ligne, saisie.libelle, saisie.categorie);
     await lier(formulaire.ligne, "PONCTUELLE", t.id);
     setFormulaire(null);
-    setMessage(`${saisie.libelle} ajoute.`);
+    setMessage(livret ? `${saisie.libelle} : ${livret.nom} credite.` : `${saisie.libelle} ajoute.`);
     await recharger();
   };
 

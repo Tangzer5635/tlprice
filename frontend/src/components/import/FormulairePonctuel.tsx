@@ -3,6 +3,7 @@ import type { Categorie } from "../../lib/categories";
 import { lireMontant } from "../../lib/format";
 import type { Sens } from "../../lib/types";
 import { Bouton, Champ, ChoixCompte, Message, SelecteurCategorie } from "../ui";
+import { useComptes } from "../../hooks/useComptes";
 
 export type SaisiePonctuelle = {
   libelle: string;
@@ -11,6 +12,8 @@ export type SaisiePonctuelle = {
   categorie: Categorie;
   dateOperation: string;
   compteId: number | null;
+  /** Virement vers un compte manuel (livret) : son solde augmente d autant. */
+  versCompteManuel?: number;
 };
 
 /** Une depense ou rentree ponctuelle, creee depuis une ligne bancaire. */
@@ -24,6 +27,9 @@ export default function FormulairePonctuel({ initiale, onValider }: {
   const [categorie, setCategorie] = useState<Categorie>(initiale.categorie);
   const [date, setDate] = useState(initiale.dateOperation);
   const [compteId, setCompteId] = useState<number | null>(initiale.compteId);
+  const { actifs } = useComptes();
+  const manuels = actifs.filter((c) => c.manuel && c.id !== compteId);
+  const [vers, setVers] = useState("");
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState("");
 
@@ -34,7 +40,8 @@ export default function FormulairePonctuel({ initiale, onValider }: {
     setOccupe(true);
     setErreur("");
     try {
-      await onValider({ libelle: libelle.trim(), montant: valeur, type, categorie, dateOperation: date, compteId });
+      await onValider({ libelle: libelle.trim(), montant: valeur, type, categorie, dateOperation: date, compteId,
+        ...(type === "DEBIT" && vers ? { versCompteManuel: Number(vers) } : {}) });
     } catch (err) {
       setErreur(err instanceof Error ? err.message : "Erreur");
     } finally {
@@ -63,6 +70,14 @@ export default function FormulairePonctuel({ initiale, onValider }: {
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
       </Champ>
       <ChoixCompte valeur={compteId} onChange={setCompteId} />
+      {type === "DEBIT" && manuels.length > 0 && (
+        <Champ libelle="Virement vers mon compte">
+          <select value={vers} onChange={(e) => setVers(e.target.value)}>
+            <option value="">Non, c est une depense</option>
+            {manuels.map((c) => <option key={c.id} value={c.id}>{c.nom} (son solde augmente)</option>)}
+          </select>
+        </Champ>
+      )}
       <div className="actions-formulaire">
         <Bouton type="submit" occupe={occupe}>Creer</Bouton>
       </div>

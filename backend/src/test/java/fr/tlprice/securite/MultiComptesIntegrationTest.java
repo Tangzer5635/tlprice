@@ -120,4 +120,41 @@ class MultiComptesIntegrationTest {
         mvc.perform(delete("/api/comptes/" + principal).session(session).with(csrf()))
             .andExpect(status().is4xxClientError());
     }
+
+    @Test
+    @Order(5)
+    void unVirementCreeLeDebitEtLeCreditLies() throws Exception {
+        var avantCourant = projection(String.valueOf(principal)).get("soldeProjete").decimalValue();
+        var avantRevolut = projection(String.valueOf(revolut)).get("soldeProjete").decimalValue();
+        var avantTous = projection(null).get("soldeProjete").decimalValue();
+
+        String demain = LocalDate.now().plusDays(1).toString();
+        JsonNode paire = lire(mvc.perform(post("/api/operations/virement").session(session).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"libelle\":\"Vers Revolut\",\"montant\":30,\"frequence\":\"ANNUELLE\",\"dateDebut\":\"" + demain
+                + "\",\"depuis\":" + principal + ",\"vers\":" + revolut + "}"))
+            .andExpect(status().isOk()).andReturn());
+        assertThat(paire).hasSize(2);
+        long debit = paire.get(0).get("id").asLong();
+
+        assertThat(projection(String.valueOf(principal)).get("soldeProjete").decimalValue())
+            .isEqualByComparingTo(avantCourant.subtract(new java.math.BigDecimal("30")));
+        assertThat(projection(String.valueOf(revolut)).get("soldeProjete").decimalValue())
+            .isEqualByComparingTo(avantRevolut.add(new java.math.BigDecimal("30")));
+        // Tous : un virement interne ne change rien.
+        assertThat(projection(null).get("soldeProjete").decimalValue()).isEqualByComparingTo(avantTous);
+
+        // Modifier le montant d une moitie modifie l autre.
+        JsonNode op = paire.get(0);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) op).put("montant", 40);
+        mvc.perform(put("/api/operations/" + debit).session(session).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content(op.toString())).andExpect(status().isOk());
+        assertThat(projection(String.valueOf(revolut)).get("soldeProjete").decimalValue())
+            .isEqualByComparingTo(avantRevolut.add(new java.math.BigDecimal("40")));
+
+        // Supprimer l une supprime les deux.
+        mvc.perform(delete("/api/operations/" + debit).session(session).with(csrf())).andExpect(status().isOk());
+        assertThat(projection(String.valueOf(revolut)).get("soldeProjete").decimalValue()).isEqualByComparingTo(avantRevolut);
+        assertThat(projection(String.valueOf(principal)).get("soldeProjete").decimalValue()).isEqualByComparingTo(avantCourant);
+    }
 }

@@ -73,4 +73,10 @@ public class OperationRecurrente {
 
     /** Compte auquel appartient l element (null = compte principal). */
     private Long compteId;
+
+    /**
+     * Virement entre comptes : l operation jumelle sur l autre compte (le debit
+     * pour un credit et inversement). Modifier ou supprimer l une suit l autre.
+     */
+    private Long virementPartenaireId;
 }
