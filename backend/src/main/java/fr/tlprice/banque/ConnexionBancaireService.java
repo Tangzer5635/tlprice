@@ -194,6 +194,12 @@ public class ConnexionBancaireService {
                 + "En mode restreint, seuls les comptes lies a ton application sont visibles.");
         }
 
+        // Diagnostic : quels comptes la banque a partages (types seulement, pas d IBAN).
+        java.util.List<String> types = new java.util.ArrayList<>();
+        comptes.forEach(c -> types.add(c.path("cash_account_type").asText("?") + "/" + c.path("product").asText("")));
+        org.slf4j.LoggerFactory.getLogger(ConnexionBancaireService.class)
+            .info("Session bancaire : {} compte(s) partage(s) : {}", comptes.size(), types);
+
         OffsetDateTime validite = OffsetDateTime.now(ZoneOffset.UTC).plusDays(90);
         JsonNode acces = reponse.get("access");
         if (acces != null && acces.get("valid_until") != null) {
