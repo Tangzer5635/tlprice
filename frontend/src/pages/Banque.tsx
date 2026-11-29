@@ -1,15 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { api } from "../api";
-
-type Statut = {
-  configuree: boolean;
-  applicationId: string | null;
-  nomBanque: string | null;
-  paysBanque: string | null;
-  connectee: boolean;
-  validUntil: string | null;
-};
+import { api, type StatutBanque as Statut } from "../api";
 
 type Banque = { nom: string; pays: string; logo: string | null };
 
@@ -47,14 +38,20 @@ export default function Banque() {
     });
 
   useEffect(() => {
-    chargerStatut().catch((e) => setErreur(e.message));
+    const ajout = new URLSearchParams(window.location.search).get("ajout") === "1";
+    chargerStatut()
+      .then((s) => {
+        // Ajouter une banque : on repart du choix de la banque.
+        if (ajout && s.configuree) setStatut({ ...s, nomBanque: null, paysBanque: null });
+      })
+      .catch((e) => setErreur(e.message));
     api.get("/api/banque/redirect-url").then((r) => {
       setRedirectUrl(r.url);
       setRedirectSuspecte(Boolean(r.locale || r.absente));
     });
     const params = new URLSearchParams(window.location.search);
     if (params.get("connecte") === "oui") {
-      setInfo("Ta banque est connectee. Tu peux synchroniser ton solde depuis l onglet Solde.");
+      setInfo("Ta banque est connectee. Ses comptes sont dans Reglages → Comptes, et dans le selecteur de l onglet Solde.");
     }
     if (params.get("erreur")) {
       setErreur(params.get("erreur")!);
@@ -142,15 +139,17 @@ export default function Banque() {
   const etape2Courante = !statut.configuree;
   const etape3Faite = !!statut.nomBanque;
   const etape3Courante = statut.configuree && !statut.nomBanque;
-  const etape4Faite = statut.connectee;
-  const etape4Courante = !!statut.nomBanque && !statut.connectee;
+  // La banque choisie a-t-elle deja une connexion valide ? (plusieurs banques possibles)
+  const choisieConnectee = (statut.connexions ?? []).some((c) => c.valide && c.nomBanque === statut.nomBanque);
+  const etape4Faite = choisieConnectee;
+  const etape4Courante = !!statut.nomBanque && !choisieConnectee;
   const cls = (faite: boolean, courante: boolean) =>
     "etape" + (faite ? " faite" : courante ? " courante" : "");
 
   // Une fois connectee, la banque n a plus d ecran a elle : on y revient
   // depuis les Reglages (?refaire=1), ou juste apres la connexion (?connecte=oui).
   const params = new URLSearchParams(window.location.search);
-  if (statut.connectee && !params.get("refaire") && !params.get("connecte")) {
+  if (statut.connectee && !params.get("refaire") && !params.get("connecte") && !params.get("ajout")) {
     return <Navigate to="/" replace />;
   }
 
@@ -287,11 +286,11 @@ export default function Banque() {
 
         <li className={cls(etape4Faite, etape4Courante)}>
           <h2>Connecte ton compte</h2>
-          {statut.connectee ? (
+          {choisieConnectee ? (
             <div className="etape-corps">
               <p className="etape-resume">
                 Connecte. Consentement valable jusqu au{" "}
-                {new Date(statut.validUntil!).toLocaleDateString("fr-FR")}.
+                {new Date((statut.connexions ?? []).find((c) => c.nomBanque === statut.nomBanque)!.validUntil!).toLocaleDateString("fr-FR")}.
               </p>
               <button className="bouton secondaire" onClick={connecter}>
                 Renouveler la connexion

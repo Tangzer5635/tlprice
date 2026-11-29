@@ -1,0 +1,123 @@
+package fr.tlprice.securite;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.time.LocalDate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** Plusieurs comptes : projection par compte, vue « Tous », Apple Pay selon la carte. */
+@SpringBootTest
+@AutoConfigureMockMvc
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+@TestPropertySource(properties = {
+    "spring.datasource.url=jdbc:h2:mem:multicomptes;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+    "spring.jpa.hibernate.ddl-auto=create-drop",
+    "tlprice.cle-chiffrement=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+    "tlprice.sauvegarde.repertoire=target/sauvegardes-test"
+})
+class MultiComptesIntegrationTest {
+
+    private static MockHttpSession session;
+    private static long principal;
+    private static long livret;
+    private static long revolut;
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+
+    private JsonNode lire(MvcResult r) throws Exception {
+        return json.readTree(r.getResponse().getContentAsString());
+    }
+
+    private JsonNode projection(String compte) throws Exception {
+        String date = LocalDate.now().plusDays(40).toString();
+        return lire(mvc.perform(get("/api/solde/projete?date=" + date + (compte == null ? "" : "&compte=" + compte))
+            .session(session)).andExpect(status().isOk()).andReturn());
+    }
+
+    @Test
+    @Order(1)
+    void troisComptes() throws Exception {
+        mvc.perform(post("/api/auth/inscription").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"email\":\"multi@exemple.fr\",\"motDePasse\":\"motdepasse-solide\"}")).andExpect(status().isOk());
+        session = (MockHttpSession) mvc.perform(post("/api/auth/login").with(csrf())
+            .param("username", "multi@exemple.fr").param("password", "motdepasse-solide"))
+            .andExpect(status().isOk()).andReturn().getRequest().getSession(false);
+
+        JsonNode liste = lire(mvc.perform(get("/api/comptes").session(session)).andReturn());
+        assertThat(liste).hasSize(1);
+        assertThat(liste.get(0).get("principal").asBoolean()).isTrue();
+        principal = liste.get(0).get("id").asLong();
+
+        livret = lire(mvc.perform(post("/api/comptes").session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"nom\":\"Livret A\",\"type\":\"EPARGNE\",\"solde\":1000}"))
+            .andExpect(status().isOk()).andReturn()).get("id").asLong();
+        revolut = lire(mvc.perform(post("/api/comptes").session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"nom\":\"Revolut\",\"type\":\"COURANT\",\"solde\":200}"))
+            .andExpect(status().isOk()).andReturn()).get("id").asLong();
+        mvc.perform(put("/api/comptes/" + revolut).session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"motsCarte\":\"revolut\"}")).andExpect(status().isOk());
+    }
+
+    @Test
+    @Order(2)
+    void chaqueCompteSaProjection() throws Exception {
+        String demain = LocalDate.now().plusDays(1).toString();
+        mvc.perform(post("/api/operations").session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"libelle\":\"Versement livret\",\"montant\":50,\"type\":\"CREDIT\",\"frequence\":\"ANNUELLE\","
+                + "\"categorie\":\"EPARGNE\",\"dateDebut\":\"" + demain + "\",\"active\":true,\"compteId\":" + livret + "}"))
+            .andExpect(status().isOk());
+
+        assertThat(projection(String.valueOf(livret)).get("soldeProjete").decimalValue()).isEqualByComparingTo("1050");
+        assertThat(projection(String.valueOf(principal)).get("soldeProjete").decimalValue()).isEqualByComparingTo("0");
+        assertThat(projection(String.valueOf(revolut)).get("soldeProjete").decimalValue()).isEqualByComparingTo("200");
+        // Tous : 0 + 1050 + 200
+        assertThat(projection(null).get("soldeProjete").decimalValue()).isEqualByComparingTo("1250");
+    }
+
+    @Test
+    @Order(3)
+    void applePaySelonLaCarte() throws Exception {
+        String cle = lire(mvc.perform(post("/api/raccourci/cle").session(session).with(csrf())).andReturn()).get("cle").asText();
+        mvc.perform(post("/api/raccourci/paiement").header("Authorization", "Bearer " + cle)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"montant\":\"20,00\",\"marchand\":\"Cafe\",\"carte\":\"Revolut Metal\"}"))
+            .andExpect(status().isCreated());
+        mvc.perform(post("/api/raccourci/paiement").header("Authorization", "Bearer " + cle)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"montant\":\"5,00\",\"marchand\":\"Boulangerie\",\"carte\":\"Visa Classic\"}"))
+            .andExpect(status().isCreated());
+
+        assertThat(projection(String.valueOf(revolut)).get("soldeProjete").decimalValue()).isEqualByComparingTo("180");
+        assertThat(projection(String.valueOf(principal)).get("soldeProjete").decimalValue()).isEqualByComparingTo("-5");
+    }
+
+    @Test
+    @Order(4)
+    void supprimerUnCompteManuelGardeSesOperations() throws Exception {
+        mvc.perform(delete("/api/comptes/" + livret).session(session).with(csrf())).andExpect(status().isOk());
+        JsonNode ops = lire(mvc.perform(get("/api/operations").session(session)).andReturn());
+        assertThat(ops).hasSize(1);
+        assertThat(ops.get(0).get("compteId").asLong()).isEqualTo(principal);
+        // Le compte principal ne peut pas etre supprime.
+        mvc.perform(delete("/api/comptes/" + principal).session(session).with(csrf()))
+            .andExpect(status().is4xxClientError());
+    }
+}

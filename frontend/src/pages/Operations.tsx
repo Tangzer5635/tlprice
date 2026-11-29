@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../lib/client";
 import type { Operation } from "../lib/types";
 import { useAction, useChargement } from "../hooks/useChargement";
+import { useComptes } from "../hooks/useComptes";
 import FeuilleBasse from "../components/FeuilleBasse";
 import FormulaireOperation, { type SaisieOperation } from "../components/operations/FormulaireOperation";
 import LigneOperation from "../components/operations/LigneOperation";
@@ -11,6 +12,7 @@ import { Carte, EnTetePage, Message, Vide } from "../components/ui";
 export default function Operations() {
   const { donnees: operations, erreur, recharger } = useChargement<Operation[]>(() => api.get("/api/operations"));
   const action = useAction();
+  const comptes = useComptes();
   const [enEdition, setEnEdition] = useState<Operation | null>(null);
   /** Change apres un ajout pour remettre le formulaire a zero. */
   const [cleFormulaire, setCleFormulaire] = useState(0);
@@ -72,6 +74,7 @@ export default function Operations() {
           <LigneOperation
             key={op.id}
             operation={op}
+            nomCompte={comptes.plusieurs ? comptes.nomDe(op.compteId) : undefined}
             onModifier={() => setEnEdition(op)}
             onBasculer={() => basculer(op)}
             onSupprimer={() => supprimer(op)}

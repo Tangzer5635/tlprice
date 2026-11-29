@@ -30,12 +30,14 @@ public class TransactionBancaireDto {
     private String type;
     /** Nom de l abonnement devine d apres le libelle, null si ca n en a pas l air. */
     private String nomAbonnement;
+    /** Compte bancaire d ou vient la ligne. */
+    private Long compteId;
 
     /** Forme courte, pour les calculs et les tests. */
     public TransactionBancaireDto(String reference, String date, String libelle, String libelleAuto,
                                   Categorie categorieAuto, boolean dejaImporte,
                                   BigDecimal montant, String type) {
         this(null, reference, date, libelle, libelleAuto, categorieAuto, null, dejaImporte, false,
-            montant, type, null);
+            montant, type, null, null);
     }
 }

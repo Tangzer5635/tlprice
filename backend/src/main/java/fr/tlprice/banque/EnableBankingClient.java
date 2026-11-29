@@ -77,6 +77,13 @@ public class EnableBankingClient {
             .body(Map.of("code", code)).retrieve().body(JsonNode.class);
     }
 
+    /** Details d un compte : nom, produit, IBAN, type (courant / epargne). */
+    public JsonNode detailsCompte(Utilisateur utilisateur, String compteUid) {
+        return http.get().uri("/accounts/{uid}/details", compteUid)
+            .header("Authorization", jeton(utilisateur))
+            .retrieve().body(JsonNode.class);
+    }
+
     /** Soldes du compte (plusieurs types : ITAV, XPCD, CLBD...). */
     public JsonNode soldes(Utilisateur utilisateur, String compteUid) {
         return http.get().uri("/accounts/{uid}/balances", compteUid)

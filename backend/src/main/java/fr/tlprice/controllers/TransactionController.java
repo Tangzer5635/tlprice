@@ -24,12 +24,15 @@ public class TransactionController {
     private final TransactionRepository repository;
     private final LigneBancaireRepository lignes;
     private final UtilisateurCourantService utilisateurCourant;
+    private final fr.tlprice.comptes.ComptesService comptes;
 
     public TransactionController(TransactionRepository repository, LigneBancaireRepository lignes,
-                                 UtilisateurCourantService utilisateurCourant) {
+                                 UtilisateurCourantService utilisateurCourant,
+                                 fr.tlprice.comptes.ComptesService comptes) {
         this.repository = repository;
         this.lignes = lignes;
         this.utilisateurCourant = utilisateurCourant;
+        this.comptes = comptes;
     }
 
     @GetMapping
@@ -39,8 +42,10 @@ public class TransactionController {
 
     @PostMapping
     public Transaction creer(@RequestBody @Valid Transaction transaction) {
+        var utilisateur = utilisateurCourant.recuperer();
         transaction.setId(null);
-        transaction.setUtilisateur(utilisateurCourant.recuperer());
+        transaction.setUtilisateur(utilisateur);
+        transaction.setCompteId(comptes.resoudre(utilisateur, transaction.getCompteId()).getId());
         return repository.save(transaction);
     }
 

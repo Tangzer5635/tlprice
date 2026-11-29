@@ -4,13 +4,14 @@ import { api } from "../lib/client";
 import type { Mouvement, Scenario, SoldeProjete } from "../lib/types";
 import { useChargement } from "../hooks/useChargement";
 import { useStatutBanque } from "../hooks/useStatutBanque";
+import { useComptes } from "../hooks/useComptes";
 import CourbeSolde, { type PointPasse } from "../components/CourbeSolde";
 import RepartitionCategories from "../components/RepartitionCategories";
 import TirerPourRafraichir from "../components/TirerPourRafraichir";
 import ChoixScenario from "../components/solde/ChoixScenario";
 import ListeMouvements from "../components/solde/ListeMouvements";
 import SoldeHero, { HORIZON_PAR_DEFAUT, SoldeSquelette } from "../components/solde/SoldeHero";
-import { Bouton, Message } from "../components/ui";
+import { Bouton, Message, SelecteurCompte } from "../components/ui";
 
 type Projections = { reelle: SoldeProjete; affichee: SoldeProjete };
 
@@ -23,14 +24,21 @@ export default function Tableau() {
   const [message, setMessage] = useState("");
   const [sync, setSync] = useState(false);
   const { connectee } = useStatutBanque();
+  const comptes = useComptes();
+  const filtre = comptes.parametre ? "&" + comptes.parametre : "";
 
-  const { donnees: projections, erreur, recharger } = useChargement<Projections>(async () => {
-    const reelle: SoldeProjete = await api.get("/api/solde/projete?date=" + date);
-    const affichee = scenario === null ? reelle : await api.get("/api/solde/projete?date=" + date + "&scenario=" + scenario);
+  const { donnees: projections, erreur, recharger } = useChargement<Projections | null>(async () => {
+    if (!comptes.pret) return null;
+    const reelle: SoldeProjete = await api.get("/api/solde/projete?date=" + date + filtre);
+    const affichee = scenario === null ? reelle
+      : await api.get("/api/solde/projete?date=" + date + "&scenario=" + scenario + filtre);
     return { reelle, affichee };
-  }, [date, scenario]);
+  }, [date, scenario, filtre, comptes.pret]);
 
-  const { donnees: historique } = useChargement<PointPasse[]>(() => api.get("/api/historique?jours=45"));
+  const { donnees: historique } = useChargement<PointPasse[] | null>(
+    () => (comptes.pret ? api.get("/api/historique?jours=45" + filtre) : Promise.resolve(null)),
+    [filtre, comptes.pret]
+  );
   const { donnees: scenarios } = useChargement<Scenario[]>(() => api.get("/api/scenarios"));
 
   const synchroniser = useCallback(async () => {
@@ -38,14 +46,14 @@ export default function Tableau() {
     setMessage("");
     try {
       await api.post("/api/banque/synchroniser");
-      await recharger();
+      await Promise.all([recharger(), comptes.recharger()]);
       setMessage("Solde synchronise avec ta banque.");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Erreur");
     } finally {
       setSync(false);
     }
-  }, [recharger]);
+  }, [recharger, comptes.recharger]);
 
   const supprimerDepense = async (m: Mouvement) => {
     if (!window.confirm("Supprimer « " + m.libelle + " » ? Elle ne sera plus comptee dans ton solde.")) return;
@@ -62,6 +70,7 @@ export default function Tableau() {
 
   return (
     <TirerPourRafraichir onRafraichir={synchroniser} actif={connectee}>
+      <SelecteurCompte comptes={comptes.actifs} valeur={comptes.selection} onChange={comptes.choisir} />
       <SoldeHero projection={affichee} date={date} onDate={setDate}>
         <ChoixScenario
           scenarios={scenarios ?? []}
@@ -95,7 +104,11 @@ export default function Tableau() {
 
       <section className="regle">
         <h2 className="titre-section">D ici la</h2>
-        <ListeMouvements mouvements={affichee.mouvements} onSupprimerDepense={supprimerDepense} />
+        <ListeMouvements
+          mouvements={affichee.mouvements}
+          onSupprimerDepense={supprimerDepense}
+          nomCompte={comptes.selection === "tous" ? comptes.nomDe : undefined}
+        />
       </section>
     </TirerPourRafraichir>
   );

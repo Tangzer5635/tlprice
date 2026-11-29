@@ -21,7 +21,7 @@ import java.time.LocalDate;
 @Entity
 @Table(
     name = "historique_solde",
-    uniqueConstraints = @UniqueConstraint(columnNames = {"utilisateur_id", "date_point"})
+    uniqueConstraints = @UniqueConstraint(columnNames = {"compte_id", "date_point"})
 )
 @Getter
 @Setter
@@ -63,4 +63,8 @@ public class HistoriqueSolde {
      */
     @Column(nullable = false)
     private int fraicheurJours = 0;
+
+    /** Compte dont c est le solde. */
+    @Column(nullable = false)
+    private Long compteId;
 }

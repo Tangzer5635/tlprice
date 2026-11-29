@@ -56,7 +56,7 @@ public class EcheanceService {
                 }
                 echeances.add(new MouvementDto(date, op.getLibelle(), montant,
                     op.getType(), op.getCategorie(), "ECHEANCE",
-                    op.getId(), original));
+                    op.getId(), original, null, op.getCompteId()));
             }
         }
         echeances.sort(Comparator.comparing(MouvementDto::getDate));

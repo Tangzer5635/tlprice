@@ -16,6 +16,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalTime;
+import java.util.List;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -71,8 +72,8 @@ public class SynchronisationService {
      * Le solde fait foi : s il echoue, la synchro echoue. Les etapes
      * suivantes sont des bonus et n empechent jamais de rendre le solde.
      */
-    public Compte synchroniser(Utilisateur utilisateur, int jours) {
-        Compte compte = solde.actualiser(utilisateur);
+    public List<Compte> synchroniser(Utilisateur utilisateur, int jours) {
+        List<Compte> compte = solde.actualiser(utilisateur);
         etape("transactions", utilisateur, () -> lignes.rafraichir(utilisateur, jours));
         etape("rapprochement", utilisateur, () -> rapprochement.rapprocher(utilisateur));
         etape("abonnements", utilisateur, () -> notifierAbonnements(utilisateur));
@@ -80,7 +81,7 @@ public class SynchronisationService {
         return compte;
     }
 
-    public Compte synchroniser(Utilisateur utilisateur) {
+    public List<Compte> synchroniser(Utilisateur utilisateur) {
         return synchroniser(utilisateur, JOURS_SYNCHRO);
     }
 
@@ -89,9 +90,7 @@ public class SynchronisationService {
     /** Chaque jour a midi : tout l historique de l import est recharge. */
     @Scheduled(cron = "0 0 12 * * *", zone = "Europe/Paris")
     public void rechargementDeMidi() {
-        for (ConnexionBancaire c : connexions.findAll()) {
-            Utilisateur u = c.getUtilisateur();
-            if (!consentementValide(u, c)) continue;
+        for (Utilisateur u : utilisateursConnectes()) {
             try {
                 synchroniser(u, LignesBancairesService.JOURS_MAX);
                 log.info("Rechargement de midi fait pour {}", u.getEmail());
@@ -114,8 +113,7 @@ public class SynchronisationService {
                 || (p.isAlertesEmail() && p.getHeureRecap() == heureSuivante);
             if (!envoiPrevu) continue;
             Utilisateur u = p.getUtilisateur();
-            var connexion = connexions.findByUtilisateur(u);
-            if (connexion.isEmpty() || !consentementValide(u, connexion.get())) continue;
+            if (!utilisateursConnectes().contains(u)) continue;
             try {
                 synchroniser(u);
             } catch (Exception e) {
@@ -128,6 +126,18 @@ public class SynchronisationService {
     }
 
     // ==================== Details ====================
+
+    /**
+     * Les utilisateurs qui ont au moins une banque au consentement valide.
+     * Chaque connexion est verifiee au passage (alerte d expiration).
+     */
+    private java.util.Set<Utilisateur> utilisateursConnectes() {
+        java.util.Set<Utilisateur> resultat = new java.util.LinkedHashSet<>();
+        for (ConnexionBancaire c : connexions.findAll()) {
+            if (consentementValide(c.getUtilisateur(), c)) resultat.add(c.getUtilisateur());
+        }
+        return resultat;
+    }
 
     private void notifierAbonnements(Utilisateur utilisateur) {
         var ajoutes = abonnements.ajouterNouveaux(utilisateur);
@@ -148,7 +158,7 @@ public class SynchronisationService {
         OffsetDateTime maintenant = OffsetDateTime.now(ZoneOffset.UTC);
         if (connexion.getValidUntil().isBefore(maintenant)) {
             if (LocalTime.now(PARIS).getHour() == 12) {
-                push.envoyer(utilisateur, "Connexion bancaire expiree",
+                push.envoyer(utilisateur, "Connexion " + connexion.getNomBanque() + " expiree",
                     "Le consentement de 90 jours est arrive a terme. Reconnecte ta banque "
                         + "pour que le solde reprenne sa mise a jour.", "/banque");
             }
@@ -156,7 +166,7 @@ public class SynchronisationService {
         }
         long joursRestants = ChronoUnit.DAYS.between(maintenant, connexion.getValidUntil());
         if (joursRestants == JOURS_AVANT_EXPIRATION && LocalTime.now(PARIS).getHour() == 12) {
-            push.envoyer(utilisateur, "Connexion bancaire a renouveler",
+            push.envoyer(utilisateur, "Connexion " + connexion.getNomBanque() + " a renouveler",
                 "Ton consentement expire dans " + JOURS_AVANT_EXPIRATION
                     + " jours. Reglages > Reconnecter ma banque.", "/parametres");
         }

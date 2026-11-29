@@ -39,9 +39,10 @@ public class SoldeController {
     @GetMapping("/projete")
     public SoldeProjeteDto projete(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-            @RequestParam(required = false) Long scenario) {
+            @RequestParam(required = false) Long scenario,
+            @RequestParam(required = false) Long compte) {
         return soldeService.calculerSoldeProjete(
-            utilisateurCourant.recuperer(), date, scenario);
+            utilisateurCourant.recuperer(), date, scenario, compte);
     }
 
 }

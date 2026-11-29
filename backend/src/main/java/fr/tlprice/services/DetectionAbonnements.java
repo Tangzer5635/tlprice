@@ -209,7 +209,7 @@ public final class DetectionAbonnements {
 
         return Optional.of(new AbonnementDetecteDto(
             motif, libelle, reference.getMontant(), type, frequence, jourDuMois,
-            categorie, prochaine, dates, null));
+            categorie, prochaine, dates, null, reference.getCompteId()));
     }
 
     private static boolean montantStable(Collection<TransactionBancaireDto> occurrences, int nombre) {

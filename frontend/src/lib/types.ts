@@ -17,6 +17,30 @@ export type Mouvement = {
   montantOriginal: number | null;
   /** Depense en attente (Apple Pay, import) : supprimable depuis le solde. */
   transactionId: number | null;
+  /** Compte concerne (null = compte principal). */
+  compteId: number | null;
+};
+
+export type TypeCompte = "COURANT" | "EPARGNE" | "AUTRE";
+
+export type Compte = {
+  id: number;
+  nom: string;
+  type: TypeCompte;
+  /** Banque d origine (null pour un compte manuel). */
+  banque: string | null;
+  ibanMasque: string | null;
+  /** Connexion bancaire ; null = compte manuel, solde saisi a la main. */
+  connexionId: number | null;
+  manuel: boolean;
+  principal: boolean;
+  ordre: number;
+  /** Masque = absent des selecteurs et de la vue Tous. */
+  actif: boolean;
+  /** Mots du nom de carte Apple Pay qui designent ce compte. */
+  motsCarte: string | null;
+  solde: number;
+  dateMaj: string | null;
 };
 
 export type SoldeProjete = {
@@ -48,6 +72,7 @@ export type Operation = {
   dateDebut: string;
   dateFin: string | null;
   active: boolean;
+  compteId: number | null;
 };
 
 export type LigneScenario = {
@@ -72,6 +97,16 @@ export type StatutBanque = {
   paysBanque: string | null;
   connectee: boolean;
   validUntil: string | null;
+  connexions: ConnexionBanque[];
+};
+
+export type ConnexionBanque = {
+  id: number;
+  nomBanque: string;
+  paysBanque: string;
+  validUntil: string | null;
+  valide: boolean;
+  comptes: number;
 };
 
 export type TransactionBancaire = {
@@ -90,6 +125,7 @@ export type TransactionBancaire = {
   type: Sens;
   /** Nom de l abonnement devine d apres le libelle, null si ca n en a pas l air. */
   nomAbonnement: string | null;
+  compteId: number;
 };
 
 export type ConfigSmtp = {

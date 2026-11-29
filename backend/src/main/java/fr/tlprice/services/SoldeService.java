@@ -1,15 +1,13 @@
 package fr.tlprice.services;
 
+import fr.tlprice.comptes.ComptesService;
 import fr.tlprice.dto.JourCalendrierDto;
 import fr.tlprice.dto.MouvementDto;
 import fr.tlprice.dto.ParametresDto;
 import fr.tlprice.dto.SoldeProjeteDto;
-import fr.tlprice.entities.Parametres;
-import fr.tlprice.repositories.ParametresRepository;
 import fr.tlprice.entities.*;
-import fr.tlprice.entities.LigneScenario;
-import fr.tlprice.entities.Scenario;
 import fr.tlprice.repositories.CompteRepository;
+import fr.tlprice.repositories.ParametresRepository;
 import fr.tlprice.repositories.ScenarioRepository;
 import fr.tlprice.repositories.TransactionRepository;
 import org.springframework.stereotype.Service;
@@ -21,147 +19,146 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 
 /**
- * solde projete (a la date D) =
- *      solde reel (banque)
- *    + credits des echeances entre dateMaj+1 et D
- *    - debits des echeances entre dateMaj+1 et D
- *    +/- transactions ponctuelles non encore debitees en banque
+ * solde projete (a la date D), pour un compte =
+ *      solde reel (banque, ou saisi pour un compte manuel)
+ *    + credits des echeances de ce compte entre dateMaj+1 et D
+ *    - debits des echeances de ce compte entre dateMaj+1 et D
+ *    +/- depenses de ce compte pas encore debitees en banque
  *
- * C est ce qui compense le delai d affichage du solde par la banque.
+ * La vue « Tous » additionne les projections de chaque compte actif.
  */
 @Service
 public class SoldeService {
 
     private final CompteRepository compteRepository;
+    private final ComptesService comptes;
     private final TransactionRepository transactionRepository;
     private final EcheanceService echeanceService;
     private final ParametresRepository parametresRepository;
-
     private final ScenarioRepository scenarioRepository;
 
-    public SoldeService(CompteRepository compteRepository,
-                        ScenarioRepository scenarioRepository,
-                        TransactionRepository transactionRepository,
-                        EcheanceService echeanceService,
-                        ParametresRepository parametresRepository) {
+    public SoldeService(CompteRepository compteRepository, ComptesService comptes,
+                        ScenarioRepository scenarioRepository, TransactionRepository transactionRepository,
+                        EcheanceService echeanceService, ParametresRepository parametresRepository) {
         this.compteRepository = compteRepository;
+        this.comptes = comptes;
         this.scenarioRepository = scenarioRepository;
         this.transactionRepository = transactionRepository;
         this.echeanceService = echeanceService;
         this.parametresRepository = parametresRepository;
     }
 
-    /** Recupere le compte de l utilisateur, le cree a 0 s il n existe pas. */
+    // ==================== Comptes ====================
+
+    /** Le compte principal (cree s il n existe pas). */
     @Transactional
     public Compte recupererCompte(Utilisateur utilisateur) {
-        return compteRepository.findByUtilisateur(utilisateur).orElseGet(() -> {
-            Compte compte = new Compte();
-            compte.setUtilisateur(utilisateur);
-            compte.setSolde(BigDecimal.ZERO);
-            compte.setDateMaj(LocalDate.now());
-            return compteRepository.save(compte);
-        });
+        return comptes.principal(utilisateur);
     }
 
     @Transactional
-    public Compte mettreAJourSolde(Utilisateur utilisateur, BigDecimal nouveauSolde) {
-        Compte compte = recupererCompte(utilisateur);
+    public Compte mettreAJourSolde(Compte compte, BigDecimal nouveauSolde) {
         compte.setSolde(nouveauSolde);
         compte.setDateMaj(LocalDate.now());
         return compteRepository.save(compte);
     }
 
+    // ==================== Projection ====================
+
+    /** Projection du compte principal. */
     @Transactional
     public SoldeProjeteDto calculerSoldeProjete(Utilisateur utilisateur, LocalDate dateProjection) {
-        return calculerSoldeProjete(utilisateur, dateProjection, null);
+        return calculerSoldeProjete(utilisateur, dateProjection, null, comptes.principal(utilisateur).getId());
     }
 
     /**
-     * Meme calcul, augmente des lignes d un scenario.
-     *
-     * Les hypotheses ne sont jamais persistees comme des mouvements reels :
-     * elles sont injectees ici, a la volee, et disparaissent des qu on
-     * deselectionne le scenario. La projection reelle n est donc jamais
-     * polluee, ce qui compte quand le chiffre affiche sert a decider d un
-     * achat.
-     *
-     * @param scenarioId hypothese a appliquer, ou null pour la projection reelle
+     * @param scenarioId hypothese a appliquer (jamais persistee), ou null
+     * @param compteId   compte a projeter, ou null pour tous les comptes actifs
      */
     @Transactional(readOnly = true)
-    public SoldeProjeteDto calculerSoldeProjete(Utilisateur utilisateur,
-                                                LocalDate dateProjection,
-                                                Long scenarioId) {
-        Compte compte = recupererCompte(utilisateur);
-        LocalDate debut = compte.getDateMaj().plusDays(1);
+    public SoldeProjeteDto calculerSoldeProjete(Utilisateur utilisateur, LocalDate dateProjection,
+                                                Long scenarioId, Long compteId) {
+        long principalId = comptes.principal(utilisateur).getId();
+        List<Compte> vises = compteId != null
+            ? List.of(comptes.obtenir(utilisateur, compteId))
+            : comptes.actifs(utilisateur);
 
-        BigDecimal totalDebits = BigDecimal.ZERO;
-        BigDecimal totalCredits = BigDecimal.ZERO;
+        // Les echeances de tous les comptes, generees une fois puis reparties.
+        LocalDate plusTot = vises.stream().map(c -> c.getDateMaj().plusDays(1))
+            .min(LocalDate::compareTo).orElse(dateProjection);
+        List<MouvementDto> echeances = plusTot.isAfter(dateProjection)
+            ? List.of() : echeanceService.genererEcheances(utilisateur, plusTot, dateProjection);
+        List<Transaction> enAttente = transactionRepository.findByUtilisateurAndDebiteeEnBanqueFalse(utilisateur);
+
+        BigDecimal soldeReel = BigDecimal.ZERO;
+        LocalDate dateMaj = null;
         List<MouvementDto> mouvements = new ArrayList<>();
+        for (Compte c : vises) {
+            LocalDate debut = c.getDateMaj().plusDays(1);
+            soldeReel = soldeReel.add(c.getSolde());
+            if (dateMaj == null || c.getDateMaj().isBefore(dateMaj)) dateMaj = c.getDateMaj();
 
-        // 1. Echeances des operations recurrentes entre la maj du solde et la date cible
-        if (!debut.isAfter(dateProjection)) {
-            mouvements.addAll(echeanceService.genererEcheances(utilisateur, debut, dateProjection));
-        }
-
-        // 2. Transactions ponctuelles pas encore visibles sur le solde banque
-        for (Transaction t : transactionRepository.findByUtilisateurAndDebiteeEnBanqueFalse(utilisateur)) {
-            if (!t.getDateOperation().isAfter(dateProjection)) {
-                mouvements.add(new MouvementDto(t.getDateOperation(), t.getLibelle(),
-                    t.getMontant(), t.getType(), t.getCategorie(), "TRANSACTION", null, null, t.getId()));
+            for (MouvementDto e : echeances) {
+                if (e.getDate().isBefore(debut)) continue;
+                if (ComptesService.effectif(e.getCompteId(), principalId) != c.getId()) continue;
+                mouvements.add(avecCompte(e, c.getId()));
+            }
+            for (Transaction t : enAttente) {
+                if (t.getDateOperation().isAfter(dateProjection)) continue;
+                if (ComptesService.effectif(t.getCompteId(), principalId) != c.getId()) continue;
+                mouvements.add(new MouvementDto(t.getDateOperation(), t.getLibelle(), t.getMontant(), t.getType(),
+                    t.getCategorie(), "TRANSACTION", null, null, t.getId(), c.getId()));
             }
         }
+        if (dateMaj == null) dateMaj = LocalDate.now();
 
-        // 3. Lignes hypothetiques du scenario selectionne
+        // Hypotheses du scenario, appliquees a la vue affichee.
         if (scenarioId != null) {
             Scenario scenario = scenarioRepository.findByIdAndUtilisateur(scenarioId, utilisateur)
                 .orElseThrow(() -> new IllegalStateException("Scenario introuvable."));
             for (LigneScenario l : scenario.getLignes()) {
-                if (l.getDate().isAfter(dateProjection)) continue;
-                if (l.getDate().isBefore(debut)) continue;
-                mouvements.add(new MouvementDto(l.getDate(), l.getLibelle(),
-                    l.getMontant(), l.getType(), l.getCategorie(), "SCENARIO", null, null));
+                if (l.getDate().isAfter(dateProjection) || !l.getDate().isAfter(dateMaj)) continue;
+                mouvements.add(new MouvementDto(l.getDate(), l.getLibelle(), l.getMontant(), l.getType(),
+                    l.getCategorie(), "SCENARIO", null, null));
             }
         }
 
         mouvements.sort(Comparator.comparing(MouvementDto::getDate));
-
+        BigDecimal debits = BigDecimal.ZERO, credits = BigDecimal.ZERO;
         for (MouvementDto m : mouvements) {
-            if (m.getType() == TypeOperation.DEBIT) {
-                totalDebits = totalDebits.add(m.getMontant());
-            } else {
-                totalCredits = totalCredits.add(m.getMontant());
-            }
+            if (m.getType() == TypeOperation.DEBIT) debits = debits.add(m.getMontant());
+            else credits = credits.add(m.getMontant());
         }
-
-        BigDecimal soldeProjete = compte.getSolde().add(totalCredits).subtract(totalDebits);
-        return new SoldeProjeteDto(compte.getSolde(), compte.getDateMaj(), dateProjection,
-            totalDebits, totalCredits, soldeProjete, mouvements);
+        return new SoldeProjeteDto(soldeReel, dateMaj, dateProjection, debits, credits,
+            soldeReel.add(credits).subtract(debits), mouvements);
     }
 
+    private static MouvementDto avecCompte(MouvementDto m, Long compteId) {
+        return new MouvementDto(m.getDate(), m.getLibelle(), m.getMontant(), m.getType(), m.getCategorie(),
+            m.getOrigine(), m.getOperationId(), m.getMontantOriginal(), m.getTransactionId(), compteId);
+    }
 
     /**
      * Calendrier mensuel : pour chaque jour du mois, ses mouvements et le
-     * solde projete en fin de journee. Passe unique sur les mouvements.
+     * solde projete en fin de journee.
+     *
+     * @param compteId compte affiche, ou null pour tous les comptes actifs
      */
     @Transactional(readOnly = true)
-    public List<JourCalendrierDto> calendrierMensuel(Utilisateur utilisateur, YearMonth mois) {
+    public List<JourCalendrierDto> calendrierMensuel(Utilisateur utilisateur, YearMonth mois, Long compteId) {
         LocalDate debut = mois.atDay(1);
         LocalDate fin = mois.atEndOfMonth();
-        SoldeProjeteDto projection = calculerSoldeProjete(utilisateur, fin);
-        Compte compte = recupererCompte(utilisateur);
+        SoldeProjeteDto projection = calculerSoldeProjete(utilisateur, fin, null, compteId);
 
-        java.math.BigDecimal solde = compte.getSolde();
-        // Appliquer les mouvements anterieurs au mois affiche
+        BigDecimal solde = projection.getSoldeReel();
         List<MouvementDto> tous = projection.getMouvements();
         int i = 0;
         while (i < tous.size() && tous.get(i).getDate().isBefore(debut)) {
             solde = appliquer(solde, tous.get(i));
             i++;
         }
-
         List<JourCalendrierDto> jours = new ArrayList<>();
         for (LocalDate d = debut; !d.isAfter(fin); d = d.plusDays(1)) {
             List<MouvementDto> jour = new ArrayList<>();
@@ -175,11 +172,11 @@ public class SoldeService {
         return jours;
     }
 
-    private java.math.BigDecimal appliquer(java.math.BigDecimal solde, MouvementDto m) {
-        return m.getType() == TypeOperation.CREDIT
-            ? solde.add(m.getMontant())
-            : solde.subtract(m.getMontant());
+    private static BigDecimal appliquer(BigDecimal solde, MouvementDto m) {
+        return m.getType() == TypeOperation.CREDIT ? solde.add(m.getMontant()) : solde.subtract(m.getMontant());
     }
+
+    // ==================== Parametres ====================
 
     /** Recupere ou cree les parametres de l utilisateur. */
     @Transactional
@@ -204,5 +201,4 @@ public class SoldeService {
         p.setPushSiVide(dto.isPushSiVide());
         return parametresRepository.save(p);
     }
-
 }

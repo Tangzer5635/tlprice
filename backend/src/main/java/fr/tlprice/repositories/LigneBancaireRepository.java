@@ -14,7 +14,7 @@ import java.util.Optional;
 public interface LigneBancaireRepository extends JpaRepository<LigneBancaire, Long> {
     List<LigneBancaire> findByUtilisateurAndDateOperationGreaterThanEqualOrderByDateOperationDesc(
         Utilisateur utilisateur, LocalDate depuis);
-    List<LigneBancaire> findByUtilisateurAndReferenceIn(Utilisateur utilisateur, List<String> references);
+    List<LigneBancaire> findByCompteIdAndReferenceIn(Long compteId, List<String> references);
     Optional<LigneBancaire> findByIdAndUtilisateur(Long id, Utilisateur utilisateur);
 
     long countByUtilisateurAndLienAndLienId(Utilisateur utilisateur, LigneBancaire.Lien lien, Long lienId);

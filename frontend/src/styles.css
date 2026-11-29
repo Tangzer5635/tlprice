@@ -2382,3 +2382,17 @@ textarea:focus-visible {
 .hypothese input[aria-invalid="true"] { border-color: var(--debit); }
 .hypothese-alerte { margin: 6px 0 0; font-size: 13px; }
 .nom-scenario-champ { margin-bottom: 14px; }
+
+/* ---- Multicompte ---- */
+.selecteur-compte .horizon-puces { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.selecteur-compte .horizon-puces::-webkit-scrollbar { display: none; }
+.selecteur-compte .puce { white-space: nowrap; }
+.liste-comptes { list-style: none; padding: 0; margin: 0 0 14px; }
+.ligne-compte {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 10px 0; border-bottom: 1px solid var(--filet);
+}
+.ligne-compte .mouvement-libelle { flex: 1 1 200px; }
+.ligne-compte.inactive { opacity: .55; }
+.case { display: flex; align-items: center; gap: 8px; grid-column: 1 / -1; font-size: .95rem; }
+.case input { width: auto; }

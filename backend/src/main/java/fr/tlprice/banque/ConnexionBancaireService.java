@@ -3,10 +3,12 @@ package fr.tlprice.banque;
 import com.fasterxml.jackson.databind.JsonNode;
 import fr.tlprice.dto.BanqueDto;
 import fr.tlprice.dto.StatutBanqueDto;
+import fr.tlprice.entities.Compte;
 import fr.tlprice.entities.ConfigBancaire;
 import fr.tlprice.entities.ConnexionBancaire;
 import fr.tlprice.entities.EtatAutorisation;
 import fr.tlprice.entities.Utilisateur;
+import fr.tlprice.repositories.CompteRepository;
 import fr.tlprice.repositories.ConfigBancaireRepository;
 import fr.tlprice.repositories.ConnexionBancaireRepository;
 import fr.tlprice.repositories.EtatAutorisationRepository;
@@ -28,6 +30,7 @@ import java.util.*;
 public class ConnexionBancaireService {
 
     private final ConfigBancaireRepository configRepository;
+    private final CompteRepository compteRepository;
     private final ConnexionBancaireRepository connexionRepository;
     private final EtatAutorisationRepository etatRepository;
     private final ChiffrementService chiffrement;
@@ -35,12 +38,14 @@ public class ConnexionBancaireService {
     private final String redirectUrl;
 
     public ConnexionBancaireService(ConfigBancaireRepository configRepository,
+                                    CompteRepository compteRepository,
                                     ConnexionBancaireRepository connexionRepository,
                                     EtatAutorisationRepository etatRepository,
                                     ChiffrementService chiffrement,
                                     EnableBankingClient client,
                                     @Value("${tlprice.redirect-url}") String redirectUrl) {
         this.configRepository = configRepository;
+        this.compteRepository = compteRepository;
         this.connexionRepository = connexionRepository;
         this.etatRepository = etatRepository;
         this.chiffrement = chiffrement;
@@ -91,28 +96,43 @@ public class ConnexionBancaireService {
     @Transactional(readOnly = true)
     public StatutBanqueDto recupererStatut(Utilisateur utilisateur) {
         Optional<ConfigBancaire> config = configRepository.findByUtilisateur(utilisateur);
-        Optional<ConnexionBancaire> connexion = connexionRepository.findByUtilisateur(utilisateur);
-        boolean connectee = connexion.isPresent()
-            && connexion.get().getValidUntil().isAfter(OffsetDateTime.now(ZoneOffset.UTC));
+        OffsetDateTime maintenant = OffsetDateTime.now(ZoneOffset.UTC);
+        List<StatutBanqueDto.Connexion> liste = connexionRepository.findByUtilisateur(utilisateur).stream()
+            .map(c -> new StatutBanqueDto.Connexion(c.getId(), c.getNomBanque(), c.getPaysBanque(),
+                c.getValidUntil(), c.getValidUntil().isAfter(maintenant),
+                compteRepository.findByConnexionId(c.getId()).size()))
+            .toList();
+        OffsetDateTime plusProche = liste.stream().filter(StatutBanqueDto.Connexion::valide)
+            .map(StatutBanqueDto.Connexion::validUntil).min(OffsetDateTime::compareTo).orElse(null);
         return new StatutBanqueDto(
             config.isPresent(),
             config.map(ConfigBancaire::getApplicationId).orElse(null),
             config.map(ConfigBancaire::getNomBanque).orElse(null),
             config.map(ConfigBancaire::getPaysBanque).orElse(null),
-            connectee,
-            connexion.map(ConnexionBancaire::getValidUntil).orElse(null));
+            liste.stream().anyMatch(StatutBanqueDto.Connexion::valide),
+            plusProche,
+            liste);
     }
 
-    /** La connexion en cours, si elle existe et que le consentement court encore. */
+    /** Les connexions dont le consentement de 90 jours court encore. */
     @Transactional(readOnly = true)
-    public ConnexionBancaire connexionValide(Utilisateur utilisateur) {
-        ConnexionBancaire connexion = connexionRepository.findByUtilisateur(utilisateur)
-            .orElseThrow(() -> new IllegalStateException(
-                "Aucune connexion bancaire. Connecte d abord ta banque."));
-        if (connexion.getValidUntil().isBefore(OffsetDateTime.now(ZoneOffset.UTC))) {
-            throw new IllegalStateException("Le consentement a expire. Reconnecte ta banque.");
+    public List<ConnexionBancaire> connexionsValides(Utilisateur utilisateur) {
+        OffsetDateTime maintenant = OffsetDateTime.now(ZoneOffset.UTC);
+        return connexionRepository.findByUtilisateur(utilisateur).stream()
+            .filter(c -> c.getValidUntil().isAfter(maintenant)).toList();
+    }
+
+    /** Retire une banque : ses comptes deviennent manuels, leur historique est garde. */
+    @Transactional
+    public void deconnecter(Utilisateur utilisateur, Long connexionId) {
+        ConnexionBancaire c = connexionRepository.findByIdAndUtilisateur(connexionId, utilisateur)
+            .orElseThrow(() -> new IllegalStateException("Connexion introuvable"));
+        for (Compte compte : compteRepository.findByConnexionId(c.getId())) {
+            compte.setConnexionId(null);
+            compte.setUidBancaire(null);
+            compteRepository.save(compte);
         }
-        return connexion;
+        connexionRepository.delete(c);
     }
 
     // ==================== Autorisation DSP2 ====================
@@ -180,16 +200,83 @@ public class ConnexionBancaireService {
             validite = OffsetDateTime.parse(acces.get("valid_until").asText());
         }
 
-        ConnexionBancaire connexion = connexionRepository.findByUtilisateur(utilisateur).orElseGet(() -> {
-            ConnexionBancaire c = new ConnexionBancaire();
-            c.setUtilisateur(utilisateur);
-            return c;
-        });
+        ConfigBancaire config = configObligatoire(utilisateur);
+        // Une connexion par banque : se reconnecter a la meme banque la renouvelle.
+        ConnexionBancaire connexion = connexionRepository
+            .findFirstByUtilisateurAndNomBanque(utilisateur, config.getNomBanque())
+            .orElseGet(() -> {
+                ConnexionBancaire c = new ConnexionBancaire();
+                c.setUtilisateur(utilisateur);
+                c.setNomBanque(config.getNomBanque());
+                c.setPaysBanque(config.getPaysBanque());
+                return c;
+            });
         connexion.setSessionId(reponse.get("session_id").asText());
-        connexion.setAccountUid(comptes.get(0).get("uid").asText());
         connexion.setValidUntil(validite);
         connexion.setDateConnexion(OffsetDateTime.now(ZoneOffset.UTC));
-        connexionRepository.save(connexion);
+        connexion = connexionRepository.save(connexion);
+
+        for (JsonNode compte : comptes) {
+            rattacherCompte(utilisateur, connexion, compte);
+        }
+    }
+
+    /**
+     * Cree ou met a jour le compte tlprice correspondant a un compte partage
+     * par la banque. On le reconnait a son IBAN, puis a son identifiant ;
+     * a defaut, le premier compte courant deja relie a cette banque (cas du
+     * compte unique d avant le multi-comptes). Un nom choisi par
+     * l utilisateur n est jamais ecrase.
+     */
+    private void rattacherCompte(Utilisateur utilisateur, ConnexionBancaire connexion, JsonNode json) {
+        String uid = json.path("uid").asText();
+        String masque = masquer(json.path("account_id").path("iban").asText(null));
+        Compte.Type type = switch (json.path("cash_account_type").asText("")) {
+            case "SVGS" -> Compte.Type.EPARGNE;
+            case "CACC", "TRAN", "CASH" -> Compte.Type.COURANT;
+            default -> Compte.Type.AUTRE;
+        };
+
+        List<Compte> existants = compteRepository.findByUtilisateurOrderByOrdreAscIdAsc(utilisateur);
+        Long connexionId = connexion.getId();
+        Compte compte = existants.stream()
+            .filter(c -> masque != null && masque.equals(c.getIbanMasque())).findFirst()
+            .or(() -> existants.stream().filter(c -> uid.equals(c.getUidBancaire())).findFirst())
+            .or(() -> existants.stream()
+                .filter(c -> c.getIbanMasque() == null && connexionId.equals(c.getConnexionId())
+                    && c.getType() == Compte.Type.COURANT && type == Compte.Type.COURANT)
+                .findFirst())
+            .orElseGet(() -> {
+                Compte c = new Compte();
+                c.setUtilisateur(utilisateur);
+                c.setNom(nomCompte(json, type, masque));
+                c.setType(type);
+                c.setOrdre(existants.size());
+                c.setPrincipal(existants.isEmpty());
+                return c;
+            });
+        compte.setUidBancaire(uid);
+        compte.setConnexionId(connexionId);
+        compte.setBanque(connexion.getNomBanque());
+        if (masque != null) compte.setIbanMasque(masque);
+        compteRepository.save(compte);
+    }
+
+    static String nomCompte(JsonNode json, Compte.Type type, String masque) {
+        for (String champ : new String[]{"name", "product", "details"}) {
+            String v = json.path(champ).asText("");
+            if (!v.isBlank()) return v.length() > 120 ? v.substring(0, 120) : v;
+        }
+        String base = type == Compte.Type.EPARGNE ? "Epargne" : "Compte courant";
+        return masque != null ? base + " " + masque.substring(masque.length() - 4) : base;
+    }
+
+    /** « FR7615589569020438942524060 » -> « FR76 •••• 4060 ». */
+    public static String masquer(String iban) {
+        if (iban == null) return null;
+        String i = iban.replace(" ", "");
+        if (i.length() < 8) return null;
+        return i.substring(0, 4) + " •••• " + i.substring(i.length() - 4);
     }
 
     // ==================== URL de retour ====================

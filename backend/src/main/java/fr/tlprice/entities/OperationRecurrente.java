@@ -70,4 +70,7 @@ public class OperationRecurrente {
 
     @Column(nullable = false)
     private boolean active = true;
+
+    /** Compte auquel appartient l element (null = compte principal). */
+    private Long compteId;
 }
