@@ -157,4 +157,31 @@ class MultiComptesIntegrationTest {
         assertThat(projection(String.valueOf(revolut)).get("soldeProjete").decimalValue()).isEqualByComparingTo(avantRevolut);
         assertThat(projection(String.valueOf(principal)).get("soldeProjete").decimalValue()).isEqualByComparingTo(avantCourant);
     }
+
+    @Test
+    @Order(6)
+    void siriLitCeQuIlReste() throws Exception {
+        mvc.perform(get("/api/raccourci/reste")).andExpect(status().isUnauthorized());
+        String cle = lire(mvc.perform(post("/api/raccourci/cle").session(session).with(csrf())).andReturn()).get("cle").asText();
+        JsonNode r = lire(mvc.perform(get("/api/raccourci/reste").header("Authorization", "Bearer " + cle))
+            .andExpect(status().isOk()).andReturn());
+        assertThat(r.get("comptes")).hasSize(2);
+        assertThat(r.get("message").asText()).contains("Compte courant").contains("Revolut").contains("Total");
+    }
+
+    @Test
+    @Order(7)
+    void budgetSuitLesDepensesDuMois() throws Exception {
+        JsonNode suivi = lire(mvc.perform(put("/api/budgets/AUTRE").session(session).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"montant\":100}"))
+            .andExpect(status().isOk()).andReturn());
+        assertThat(suivi).hasSize(1);
+        // Les deux paiements Apple Pay du test 3 (20 + 5), categorie Autre, pas encore a la banque.
+        assertThat(suivi.get(0).get("depense").decimalValue()).isEqualByComparingTo("25");
+        assertThat(suivi.get(0).get("budget").decimalValue()).isEqualByComparingTo("100");
+        // 0 : le budget est retire.
+        JsonNode vide = lire(mvc.perform(put("/api/budgets/AUTRE").session(session).with(csrf())
+            .contentType(MediaType.APPLICATION_JSON).content("{\"montant\":0}")).andReturn());
+        assertThat(vide).isEmpty();
+    }
 }

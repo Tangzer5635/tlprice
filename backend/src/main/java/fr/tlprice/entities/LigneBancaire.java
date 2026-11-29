@@ -30,7 +30,8 @@ import java.time.LocalDate;
 @NoArgsConstructor
 public class LigneBancaire {
 
-    public enum Lien { PONCTUELLE, ECHEANCE, IMPORT }
+    /** VIREMENT_INTERNE : virement entre ses comptes, lienId = la ligne jumelle. */
+    public enum Lien { PONCTUELLE, ECHEANCE, IMPORT, VIREMENT_INTERNE }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

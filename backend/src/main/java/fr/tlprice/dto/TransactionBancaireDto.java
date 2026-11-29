@@ -32,12 +32,14 @@ public class TransactionBancaireDto {
     private String nomAbonnement;
     /** Compte bancaire d ou vient la ligne. */
     private Long compteId;
+    /** Virement entre ses propres comptes : rien a importer. */
+    private boolean virementInterne;
 
     /** Forme courte, pour les calculs et les tests. */
     public TransactionBancaireDto(String reference, String date, String libelle, String libelleAuto,
                                   Categorie categorieAuto, boolean dejaImporte,
                                   BigDecimal montant, String type) {
         this(null, reference, date, libelle, libelleAuto, categorieAuto, null, dejaImporte, false,
-            montant, type, null, null);
+            montant, type, null, null, false);
     }
 }

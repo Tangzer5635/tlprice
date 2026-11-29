@@ -50,7 +50,8 @@ public class DetectionAbonnementService {
 
     /** Abonnements reperes qui ne sont ni deja traites ni deja saisis a la main. */
     public List<AbonnementDetecteDto> nouveaux(Utilisateur utilisateur) {
-        var transactions = lignesBancaires.lister(utilisateur, JOURS_HISTORIQUE);
+        var transactions = lignesBancaires.lister(utilisateur, JOURS_HISTORIQUE).stream()
+            .filter(t -> !t.isVirementInterne()).toList();
         var candidats = DetectionAbonnements.detecter(transactions, LocalDate.now(PARIS),
             trace -> log.debug("Detection : {}", trace));
         log.info("Detection : {} transaction(s) du {} au {}, {} abonnement(s) repere(s)",

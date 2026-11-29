@@ -39,6 +39,6 @@ class MigrationsPostgresTest {
     void migrationsAppliqueesEtEntitesConformes() {
         // Le contexte n a pu demarrer que si Hibernate a valide le schema.
         assertThat(flyway.info().pending()).isEmpty();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("4");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
     }
 }

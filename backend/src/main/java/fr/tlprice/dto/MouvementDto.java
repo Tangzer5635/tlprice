@@ -31,6 +31,14 @@ public class MouvementDto {
     private Long transactionId;
     /** Compte concerne (null = compte principal). */
     private Long compteId;
+    /** Moitie d un virement entre ses comptes : neutre dans la vue Tous. */
+    private boolean virement;
+
+    public MouvementDto(LocalDate date, String libelle, BigDecimal montant, TypeOperation type,
+                        Categorie categorie, String origine, Long operationId, BigDecimal montantOriginal,
+                        Long transactionId, Long compteId) {
+        this(date, libelle, montant, type, categorie, origine, operationId, montantOriginal, transactionId, compteId, false);
+    }
 
     public MouvementDto(LocalDate date, String libelle, BigDecimal montant, TypeOperation type,
                         Categorie categorie, String origine, Long operationId, BigDecimal montantOriginal,

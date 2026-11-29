@@ -2396,3 +2396,18 @@ textarea:focus-visible {
 .ligne-compte.inactive { opacity: .55; }
 .case { display: flex; align-items: center; gap: 8px; grid-column: 1 / -1; font-size: .95rem; }
 .case input { width: auto; }
+
+/* ---- Budgets ---- */
+.budgets-tete { display: flex; align-items: baseline; justify-content: space-between; }
+.liste-budgets { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
+.budget-ligne { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
+.budget-barre {
+  position: relative; display: flex; height: 8px; margin: 6px 0 4px;
+  border-radius: 99px; background: var(--filet); overflow: visible;
+}
+.budget-depense { background: var(--credit); border-radius: 99px 0 0 99px; }
+.budget-depense.depasse { background: var(--debit); }
+.budget-prevu {
+  background: repeating-linear-gradient(45deg, var(--credit) 0 3px, transparent 3px 6px); opacity: .6;
+}
+.budget-limite { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--debit); }

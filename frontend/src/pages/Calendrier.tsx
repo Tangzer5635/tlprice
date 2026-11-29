@@ -39,7 +39,7 @@ export default function Calendrier() {
       </div>
 
       <SelecteurCompte comptes={comptes.actifs} valeur={comptes.selection} onChange={comptes.choisir} />
-      <BilanMois jours={jours ?? []} />
+      <BilanMois jours={jours ?? []} sansVirements={comptes.selection === "tous"} />
       <Message type="erreur">{erreur}</Message>
       <GrilleMois jours={jours ?? []} onNaviguer={naviguer} onChoisirJour={setJourOuvert} />
 

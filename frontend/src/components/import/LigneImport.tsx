@@ -43,7 +43,8 @@ export default function LigneImport(p: Props) {
           {l.nomAbonnement && !l.dejaImporte && (
             <Badge variante="abonnement" titre={"Ressemble a un abonnement : " + l.nomAbonnement}>abonnement ?</Badge>
           )}
-          {l.dejaImporte && <Badge variante="deja">deja dans tlprice</Badge>}
+          {l.virementInterne ? <Badge variante="deja">virement entre tes comptes</Badge>
+            : l.dejaImporte && <Badge variante="deja">deja dans tlprice</Badge>}
         </span>
       )}
       <Montant valeur={l.montant} type={l.type} />

@@ -137,7 +137,7 @@ public class SoldeService {
 
     private static MouvementDto avecCompte(MouvementDto m, Long compteId) {
         return new MouvementDto(m.getDate(), m.getLibelle(), m.getMontant(), m.getType(), m.getCategorie(),
-            m.getOrigine(), m.getOperationId(), m.getMontantOriginal(), m.getTransactionId(), compteId);
+            m.getOrigine(), m.getOperationId(), m.getMontantOriginal(), m.getTransactionId(), compteId, m.isVirement());
     }
 
     /**

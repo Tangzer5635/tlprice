@@ -31,13 +31,70 @@ public class RaccourciController {
     private final RaccourciService raccourciService;
     private final UtilisateurCourantService utilisateurCourant;
     private final NotificationPaiementService notificationPaiement;
+    private final fr.tlprice.comptes.ComptesService comptes;
 
     public RaccourciController(RaccourciService raccourciService,
                                UtilisateurCourantService utilisateurCourant,
-                               NotificationPaiementService notificationPaiement) {
+                               NotificationPaiementService notificationPaiement,
+                               fr.tlprice.comptes.ComptesService comptes) {
         this.raccourciService = raccourciService;
         this.utilisateurCourant = utilisateurCourant;
         this.notificationPaiement = notificationPaiement;
+        this.comptes = comptes;
+    }
+
+    /**
+     * « Dis Siri, combien il me reste ? » : le Raccourci (ou un widget) lit
+     * ce qu il reste aujourd hui et a la fin du mois, compte par compte.
+     * Meme cle que pour les paiements. message = phrase prete a etre lue.
+     */
+    @GetMapping("/reste")
+    public ResponseEntity<Map<String, Object>> reste(
+            @RequestHeader(value = "Authorization", required = false) String autorisation,
+            @RequestParam(value = "cle", required = false) String cleParametre) {
+        String cle = extraireCle(autorisation);
+        if (cle == null) cle = extraireCle(cleParametre);
+        var utilisateur = cle == null ? java.util.Optional.<fr.tlprice.entities.Utilisateur>empty()
+            : raccourciService.authentifier(cle);
+        if (utilisateur.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message",
+                "Cle absente ou revoquee : recopie la cle tlp_... depuis Reglages."));
+        }
+        var u = utilisateur.get();
+        java.util.List<Map<String, Object>> parCompte = new java.util.ArrayList<>();
+        java.math.BigDecimal total = java.math.BigDecimal.ZERO, totalFin = java.math.BigDecimal.ZERO;
+        StringBuilder phrase = new StringBuilder();
+        var actifs = comptes.actifs(u).stream()
+            .sorted(java.util.Comparator.comparing((fr.tlprice.entities.Compte c) -> !c.isPrincipal()))
+            .toList();
+        for (var c : actifs) {
+            var r = notificationPaiement.calculerReste(u, c.getId());
+            total = total.add(r.aujourdhui());
+            totalFin = totalFin.add(r.finDeMois());
+            Map<String, Object> ligne = new LinkedHashMap<>();
+            ligne.put("compte", c.getNom());
+            ligne.put("aujourdhui", r.aujourdhui());
+            ligne.put("finDeMois", r.finDeMois());
+            parCompte.add(ligne);
+            if (phrase.isEmpty()) {
+                phrase.append(actifs.size() > 1 ? c.getNom() + " : " : "Il te reste ")
+                    .append(fr.tlprice.notifications.Formats.euros(r.aujourdhui()))
+                    .append(", ").append(fr.tlprice.notifications.Formats.euros(r.finDeMois()))
+                    .append(" à la fin du mois.");
+            } else {
+                phrase.append(" ").append(c.getNom()).append(" : ")
+                    .append(fr.tlprice.notifications.Formats.euros(r.aujourdhui())).append(".");
+            }
+        }
+        if (actifs.size() > 1) {
+            phrase.append(" Total : ").append(fr.tlprice.notifications.Formats.euros(total)).append(".");
+        }
+        Map<String, Object> reponse = new LinkedHashMap<>();
+        reponse.put("message", phrase.toString());
+        reponse.put("aujourdhui", total);
+        reponse.put("finDeMois", totalFin);
+        reponse.put("comptes", parCompte);
+        return ResponseEntity.ok(reponse);
     }
 
     @PostMapping("/paiement")

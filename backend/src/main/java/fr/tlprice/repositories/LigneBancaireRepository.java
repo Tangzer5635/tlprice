@@ -16,6 +16,11 @@ public interface LigneBancaireRepository extends JpaRepository<LigneBancaire, Lo
         Utilisateur utilisateur, LocalDate depuis);
     List<LigneBancaire> findByCompteIdAndReferenceIn(Long compteId, List<String> references);
     Optional<LigneBancaire> findByIdAndUtilisateur(Long id, Utilisateur utilisateur);
+    List<LigneBancaire> findByUtilisateurAndLienIsNullAndIgnoreeFalseAndDateOperationGreaterThanEqual(
+        Utilisateur utilisateur, LocalDate depuis);
+    /** Lignes arrivees pendant une synchro et restees sans lien (ni Apple Pay, ni echeance). */
+    List<LigneBancaire> findByUtilisateurAndRecueLeGreaterThanEqualAndLienIsNullAndIgnoreeFalse(
+        Utilisateur utilisateur, java.time.Instant depuis);
 
     long countByUtilisateurAndLienAndLienId(Utilisateur utilisateur, LigneBancaire.Lien lien, Long lienId);
 

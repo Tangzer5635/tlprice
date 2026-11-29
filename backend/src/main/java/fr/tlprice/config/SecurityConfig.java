@@ -65,10 +65,10 @@ public class SecurityConfig {
                 .csrfTokenRequestHandler(gestionCsrf)
                 // Le Raccourci iPhone n a ni cookie ni jeton CSRF : il presente
                 // sa cle personnelle, verifiee par le controleur.
-                .ignoringRequestMatchers("/api/raccourci/paiement"))
+                .ignoringRequestMatchers("/api/raccourci/paiement", "/api/raccourci/reste"))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/inscription", "/api/auth/login",
-                    "/api/auth/config", "/api/raccourci/paiement").permitAll()
+                    "/api/auth/config", "/api/raccourci/paiement", "/api/raccourci/reste").permitAll()
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().permitAll())
             .formLogin(form -> form

@@ -7,6 +7,7 @@ import { useStatutBanque } from "../hooks/useStatutBanque";
 import { useComptes } from "../hooks/useComptes";
 import CourbeSolde, { type PointPasse } from "../components/CourbeSolde";
 import RepartitionCategories from "../components/RepartitionCategories";
+import Budgets from "../components/solde/Budgets";
 import TirerPourRafraichir from "../components/TirerPourRafraichir";
 import ChoixScenario from "../components/solde/ChoixScenario";
 import ListeMouvements from "../components/solde/ListeMouvements";
@@ -100,7 +101,11 @@ export default function Tableau() {
         />
       </SoldeHero>
 
-      <RepartitionCategories mouvements={affichee.mouvements} />
+      <RepartitionCategories
+        mouvements={comptes.selection === "tous" ? affichee.mouvements.filter((m) => !m.virement) : affichee.mouvements}
+      />
+
+      <Budgets />
 
       <section className="regle">
         <h2 className="titre-section">D ici la</h2>

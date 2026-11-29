@@ -19,6 +19,8 @@ export type Mouvement = {
   transactionId: number | null;
   /** Compte concerne (null = compte principal). */
   compteId: number | null;
+  /** Moitie d un virement entre ses comptes. */
+  virement?: boolean;
 };
 
 export type TypeCompte = "COURANT" | "EPARGNE" | "AUTRE";
@@ -128,6 +130,17 @@ export type TransactionBancaire = {
   /** Nom de l abonnement devine d apres le libelle, null si ca n en a pas l air. */
   nomAbonnement: string | null;
   compteId: number;
+  /** Virement entre ses propres comptes, repere automatiquement. */
+  virementInterne: boolean;
+};
+
+export type SuiviBudget = {
+  categorie: Categorie;
+  budget: number;
+  /** Deja parti ce mois-ci. */
+  depense: number;
+  /** Encore prevu d ici la fin du mois (echeances). */
+  prevu: number;
 };
 
 export type ConfigSmtp = {

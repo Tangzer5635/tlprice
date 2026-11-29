@@ -3,18 +3,19 @@ import { euros } from "../../lib/format";
 import type { JourCalendrier } from "../../lib/types";
 
 /** Revenus, depenses et reste du mois affiche. */
-export default function BilanMois({ jours }: { jours: JourCalendrier[] }) {
+/** sansVirements : vue Tous, ou un virement entre ses comptes n est ni un revenu ni une depense. */
+export default function BilanMois({ jours, sansVirements }: { jours: JourCalendrier[]; sansVirements?: boolean }) {
   const { revenus, depenses } = useMemo(() => {
     let revenus = 0, depenses = 0;
     for (const j of jours) {
       for (const m of j.mouvements) {
-        if (m.origine === "SCENARIO") continue;
+        if (m.origine === "SCENARIO" || (sansVirements && m.virement)) continue;
         if (m.type === "CREDIT") revenus += Number(m.montant);
         else depenses += Number(m.montant);
       }
     }
     return { revenus, depenses };
-  }, [jours]);
+  }, [jours, sansVirements]);
   const reste = revenus - depenses;
 
   return (

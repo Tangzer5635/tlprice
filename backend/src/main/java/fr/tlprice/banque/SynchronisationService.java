@@ -53,11 +53,15 @@ public class SynchronisationService {
     private final ParametresRepository parametres;
     private final ConnexionBancaireRepository connexions;
     private final PushService push;
+    private final VirementsInternesService virementsInternes;
+    private final fr.tlprice.notifications.NotificationPaiementService notificationPaiement;
 
     public SynchronisationService(SoldeBancaireService solde, LignesBancairesService lignes,
                                   RapprochementService rapprochement, DetectionAbonnementService abonnements,
                                   HistoriqueSoldeService historique, ParametresRepository parametres,
-                                  ConnexionBancaireRepository connexions, PushService push) {
+                                  ConnexionBancaireRepository connexions, PushService push,
+                                  VirementsInternesService virementsInternes,
+                                  fr.tlprice.notifications.NotificationPaiementService notificationPaiement) {
         this.solde = solde;
         this.lignes = lignes;
         this.rapprochement = rapprochement;
@@ -66,6 +70,8 @@ public class SynchronisationService {
         this.parametres = parametres;
         this.connexions = connexions;
         this.push = push;
+        this.virementsInternes = virementsInternes;
+        this.notificationPaiement = notificationPaiement;
     }
 
     /**
@@ -73,9 +79,13 @@ public class SynchronisationService {
      * suivantes sont des bonus et n empechent jamais de rendre le solde.
      */
     public List<Compte> synchroniser(Utilisateur utilisateur, int jours) {
+        java.time.Instant debut = java.time.Instant.now();
         List<Compte> compte = solde.actualiser(utilisateur);
         etape("transactions", utilisateur, () -> lignes.rafraichir(utilisateur, jours));
         etape("rapprochement", utilisateur, () -> rapprochement.rapprocher(utilisateur));
+        etape("virements internes", utilisateur, () -> virementsInternes.detecter(utilisateur));
+        etape("notifications", utilisateur,
+            () -> notificationPaiement.notifierLignes(utilisateur, lignes.nouvellesLibres(utilisateur, debut)));
         etape("abonnements", utilisateur, () -> notifierAbonnements(utilisateur));
         etape("historique", utilisateur, () -> historique.capturer(utilisateur));
         return compte;
@@ -86,6 +96,22 @@ public class SynchronisationService {
     }
 
     // ==================== Planification ====================
+
+    /**
+     * Matin et fin de journee : synchro courte, pour etre prevenu des depenses
+     * passees hors Apple Pay (Revolut...). Avec midi et la synchro avant recap,
+     * on reste dans les quatre acces par jour que la DSP2 autorise sans toi.
+     */
+    @Scheduled(cron = "0 0 9,18 * * *", zone = "Europe/Paris")
+    public void synchroniserMatinEtSoir() {
+        for (Utilisateur u : utilisateursConnectes()) {
+            try {
+                synchroniser(u);
+            } catch (Exception e) {
+                log.warn("Synchro planifiee echouee pour {} : {}", u.getEmail(), e.getMessage());
+            }
+        }
+    }
 
     /** Chaque jour a midi : tout l historique de l import est recharge. */
     @Scheduled(cron = "0 0 12 * * *", zone = "Europe/Paris")

@@ -9,6 +9,7 @@ type Statut = {
 };
 
 const URL_PAIEMENT = `${window.location.origin}/api/raccourci/paiement`;
+const URL_RESTE = `${window.location.origin}/api/raccourci/reste`;
 
 const dateHeure = (iso?: string | null) =>
   iso
@@ -156,8 +157,37 @@ export default function BlocApplePay() {
           </li>
         </ol>
         <p className="note">
-          La cle ne sert qu a declarer des depenses : elle ne permet pas de lire tes
-          comptes. En cas de perte du telephone, clique sur Revoquer.
+          La cle sert a declarer des depenses et a lire ce qu il te reste (Siri, widget),
+          rien d autre. En cas de perte du telephone, clique sur Revoquer.
+        </p>
+      </details>
+
+      <details className="guide-raccourci">
+        <summary>« Dis Siri, combien il me reste ? » et widget</summary>
+        <ol>
+          <li>
+            Dans <strong>Raccourcis</strong>, cree un nouveau raccourci nomme
+            <strong> Combien il me reste</strong> (c est la phrase a dire a Siri).
+          </li>
+          <li>
+            Action <strong>Obtenir le contenu de l URL</strong> avec l adresse :
+            <Copiable etiquette="URL" valeur={URL_RESTE} />
+            Methode <code>GET</code>, en-tete <code>Authorization</code> = <code>Bearer tlp_…</code> (la meme cle).
+          </li>
+          <li>
+            Action <strong>Obtenir la valeur du dictionnaire</strong> : cle <code>message</code>.
+          </li>
+          <li>
+            Action <strong>Afficher le resultat</strong> : Siri le lit a voix haute.
+          </li>
+          <li>
+            Widget : appui long sur l ecran d accueil → <strong>+</strong> → Raccourcis, et
+            choisis ce raccourci. Un toucher affiche ce qu il te reste.
+          </li>
+        </ol>
+        <p className="note">
+          Le dictionnaire contient aussi <code>aujourdhui</code>, <code>finDeMois</code> et
+          <code> comptes</code> (le detail par compte) pour un widget plus pousse.
         </p>
       </details>
     </section>

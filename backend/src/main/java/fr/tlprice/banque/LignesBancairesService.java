@@ -200,7 +200,8 @@ public class LignesBancairesService {
             RegleRenommage regle = reglesApprises.stream()
                 .filter(r -> NormalisationLibelle.matche(r.getMotif(), l.getLibelle()))
                 .findFirst().orElse(null);
-            String nomAbonnement = l.getType() == TypeOperation.DEBIT
+            boolean interne = l.getLien() == LigneBancaire.Lien.VIREMENT_INTERNE;
+            String nomAbonnement = l.getType() == TypeOperation.DEBIT && !interne
                 ? AbonnementsConnus.deviner(l.getLibelle()).orElse(null) : null;
             resultat.add(new TransactionBancaireDto(
                 l.getId(), l.getReference(), l.getDateOperation().toString(), l.getLibelle(),
@@ -209,7 +210,7 @@ public class LignesBancairesService {
                     : nomAbonnement != null ? AbonnementsConnus.categorie(nomAbonnement) : null,
                 regle != null ? regle.getId() : null,
                 l.getLien() != null || equivalentExiste(l, ponctuelles, actives, principalId),
-                l.isIgnoree(), l.getMontant(), l.getType().name(), nomAbonnement, l.getCompteId()));
+                l.isIgnoree(), l.getMontant(), l.getType().name(), nomAbonnement, l.getCompteId(), interne));
         }
         return resultat;
     }
@@ -230,6 +231,12 @@ public class LignesBancairesService {
                 && o.getType() == l.getType() && o.getMontant().compareTo(l.getMontant()) == 0
                 && o.getFrequence() == Frequence.MENSUELLE && o.getJourDuMois() != null
                 && o.getJourDuMois() == l.getDateOperation().getDayOfMonth());
+    }
+
+    /** Lignes recues depuis l instant donne et restees libres apres rapprochement. */
+    @Transactional(readOnly = true)
+    public List<LigneBancaire> nouvellesLibres(Utilisateur utilisateur, java.time.Instant depuis) {
+        return lignes.findByUtilisateurAndRecueLeGreaterThanEqualAndLienIsNullAndIgnoreeFalse(utilisateur, depuis);
     }
 
     // ==================== Actions de l import ====================
