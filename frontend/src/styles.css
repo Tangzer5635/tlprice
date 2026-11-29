@@ -2362,10 +2362,6 @@ textarea:focus-visible {
 /* Boutons sous un formulaire en grille. */
 .actions-formulaire { display: flex; gap: 12px; align-items: center; grid-column: 1 / -1; }
 
-/* Le calendrier n ouvre plus d agenda : les cases ne sont plus cliquables. */
-.calendrier .cellule { cursor: default; }
-.calendrier .cellule:hover { background: var(--papier); }
-.calendrier .cellule.solde-negatif:hover { background: color-mix(in srgb, var(--debit) 12%, var(--papier)); }
 
 /* Bloc repliable a l interieur d une carte (serveur SMTP...). */
 .sous-bloc { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--filet); border-radius: 10px; }

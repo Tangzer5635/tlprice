@@ -4,6 +4,7 @@ import { NOMS_MOIS } from "../lib/format";
 import type { JourCalendrier } from "../lib/types";
 import { useChargement } from "../hooks/useChargement";
 import BilanMois from "../components/calendrier/BilanMois";
+import DetailJour from "../components/calendrier/DetailJour";
 import GrilleMois from "../components/calendrier/GrilleMois";
 import { Message } from "../components/ui";
 
@@ -12,6 +13,7 @@ export default function Calendrier() {
   const maintenant = new Date();
   const [annee, setAnnee] = useState(maintenant.getFullYear());
   const [mois, setMois] = useState(maintenant.getMonth() + 1);
+  const [jourOuvert, setJourOuvert] = useState<JourCalendrier | null>(null);
 
   const { donnees: jours, erreur } = useChargement<JourCalendrier[]>(
     () => api.get(`/api/calendrier/${annee}/${String(mois).padStart(2, "0")}`),
@@ -34,7 +36,9 @@ export default function Calendrier() {
 
       <BilanMois jours={jours ?? []} />
       <Message type="erreur">{erreur}</Message>
-      <GrilleMois jours={jours ?? []} onNaviguer={naviguer} />
+      <GrilleMois jours={jours ?? []} onNaviguer={naviguer} onChoisirJour={setJourOuvert} />
+
+      {jourOuvert && <DetailJour jour={jourOuvert} onFermer={() => setJourOuvert(null)} />}
     </div>
   );
 }

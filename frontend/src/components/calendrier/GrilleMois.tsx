@@ -9,16 +9,18 @@ type Props = {
   jours: JourCalendrier[];
   /** -1 = mois precedent, +1 = mois suivant (balayage). */
   onNaviguer: (delta: number) => void;
+  /** Toucher un jour ouvre son detail. */
+  onChoisirJour: (jour: JourCalendrier) => void;
 };
 
 /**
  * La grille du mois : chaque jour montre ses mouvements et le solde en fin
  * de journee. Sur telephone, des points colores remplacent les libelles,
- * illisibles dans une case de 50 px.
+ * illisibles dans une case de 50 px : on touche le jour pour le detail.
  */
-export default function GrilleMois({ jours, onNaviguer }: Props) {
+export default function GrilleMois({ jours, onNaviguer, onChoisirJour }: Props) {
   const aujourdhui = formatLocal(new Date());
-  const geste = useRef({ x: 0, y: 0 });
+  const geste = useRef({ x: 0, y: 0, balaye: false });
 
   const decalage = useMemo(() => {
     if (jours.length === 0) return 0;
@@ -26,14 +28,25 @@ export default function GrilleMois({ jours, onNaviguer }: Props) {
   }, [jours]);
 
   const debut = (e: TouchEvent) => {
-    geste.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    geste.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, balaye: false };
   };
   const fin = (e: TouchEvent) => {
     const dx = e.changedTouches[0].clientX - geste.current.x;
     const dy = e.changedTouches[0].clientY - geste.current.y;
     // Plus vertical qu horizontal : c est un defilement de la page.
     if (Math.abs(dx) < SEUIL_BALAYAGE || Math.abs(dy) > Math.abs(dx)) return;
+    geste.current.balaye = true;
     onNaviguer(dx < 0 ? 1 : -1);
+  };
+
+  const choisir = (jour: JourCalendrier) => {
+    // Un balayage traverse plusieurs cases et finirait par ouvrir celle
+    // sous le doigt : on l ignore.
+    if (geste.current.balaye) {
+      geste.current.balaye = false;
+      return;
+    }
+    onChoisirJour(jour);
   };
 
   return (
@@ -44,9 +57,12 @@ export default function GrilleMois({ jours, onNaviguer }: Props) {
         {jours.map((jour) => {
           const negatif = jour.soldeProjete < 0;
           return (
-            <div
+            <button
               key={jour.date}
+              type="button"
               className={"cellule" + (jour.date === aujourdhui ? " aujourdhui" : "") + (negatif ? " solde-negatif" : "")}
+              onClick={() => choisir(jour)}
+              aria-label={"Detail du " + Number(jour.date.slice(-2))}
             >
               <span className="numero">{jour.date.slice(-2)}</span>
               <span className="points-jour" aria-hidden="true">
@@ -65,11 +81,11 @@ export default function GrilleMois({ jours, onNaviguer }: Props) {
               ))}
               {jour.mouvements.length > 3 && <span className="pastille-plus">+{jour.mouvements.length - 3}</span>}
               <span className={"solde-jour" + (negatif ? " negatif" : "")}>{euros(jour.soldeProjete)}</span>
-            </div>
+            </button>
           );
         })}
       </div>
-      <p className="note note-geste">Balaye la grille pour changer de mois.</p>
+      <p className="note note-geste">Touche un jour pour le detail, balaye pour changer de mois.</p>
     </>
   );
 }
