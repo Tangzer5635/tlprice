@@ -2,7 +2,7 @@ package fr.tlprice.controllers;
 
 import fr.tlprice.dto.AbonnementPushDto;
 import fr.tlprice.entities.AbonnementPush;
-import fr.tlprice.services.NotificationService;
+import fr.tlprice.notifications.RecapPushService;
 import fr.tlprice.services.PushService;
 import fr.tlprice.services.UtilisateurCourantService;
 import jakarta.validation.Valid;
@@ -17,14 +17,14 @@ import java.util.Map;
 public class PushController {
 
     private final PushService push;
-    private final NotificationService notifications;
+    private final RecapPushService recapPush;
     private final UtilisateurCourantService utilisateurCourant;
 
     public PushController(PushService push,
-                          NotificationService notifications,
+                          RecapPushService recapPush,
                           UtilisateurCourantService utilisateurCourant) {
         this.push = push;
-        this.notifications = notifications;
+        this.recapPush = recapPush;
         this.utilisateurCourant = utilisateurCourant;
     }
 
@@ -109,6 +109,6 @@ public class PushController {
     /** Bouton "envoyer un test" des reglages. */
     @PostMapping("/test")
     public Map<String, String> tester() {
-        return Map.of("statut", notifications.envoyerPushTest(utilisateurCourant.recuperer()));
+        return Map.of("statut", recapPush.envoyerTest(utilisateurCourant.recuperer()));
     }
 }

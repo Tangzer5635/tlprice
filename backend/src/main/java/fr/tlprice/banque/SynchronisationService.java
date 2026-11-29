@@ -1,0 +1,173 @@
+package fr.tlprice.banque;
+
+import fr.tlprice.entities.Compte;
+import fr.tlprice.entities.ConnexionBancaire;
+import fr.tlprice.entities.Parametres;
+import fr.tlprice.entities.Utilisateur;
+import fr.tlprice.rapprochement.RapprochementService;
+import fr.tlprice.repositories.ConnexionBancaireRepository;
+import fr.tlprice.repositories.ParametresRepository;
+import fr.tlprice.services.DetectionAbonnementService;
+import fr.tlprice.services.HistoriqueSoldeService;
+import fr.tlprice.services.PushService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+
+/**
+ * Le cycle complet de mise a jour depuis la banque, dans le bon ordre :
+ *
+ *  1. le solde ;
+ *  2. les transactions recentes (cache) ;
+ *  3. le rapprochement : ce qui vient d etre debite quitte l attente, en
+ *     meme temps que le solde — jamais compte deux fois ;
+ *  4. la detection des nouveaux abonnements ;
+ *  5. le point du jour dans l historique du solde.
+ *
+ * Lance a la demande (tirer pour rafraichir), avant chaque recap, et chaque
+ * jour a midi pour recharger tout l historique de l import.
+ */
+@Service
+public class SynchronisationService {
+
+    private static final Logger log = LoggerFactory.getLogger(SynchronisationService.class);
+    private static final ZoneId PARIS = ZoneId.of("Europe/Paris");
+    /** A chaque synchro, quelques semaines suffisent pour le rapprochement. */
+    private static final int JOURS_SYNCHRO = 21;
+    /** On previent une semaine avant l expiration du consentement de 90 jours. */
+    private static final int JOURS_AVANT_EXPIRATION = 7;
+
+    private final SoldeBancaireService solde;
+    private final LignesBancairesService lignes;
+    private final RapprochementService rapprochement;
+    private final DetectionAbonnementService abonnements;
+    private final HistoriqueSoldeService historique;
+    private final ParametresRepository parametres;
+    private final ConnexionBancaireRepository connexions;
+    private final PushService push;
+
+    public SynchronisationService(SoldeBancaireService solde, LignesBancairesService lignes,
+                                  RapprochementService rapprochement, DetectionAbonnementService abonnements,
+                                  HistoriqueSoldeService historique, ParametresRepository parametres,
+                                  ConnexionBancaireRepository connexions, PushService push) {
+        this.solde = solde;
+        this.lignes = lignes;
+        this.rapprochement = rapprochement;
+        this.abonnements = abonnements;
+        this.historique = historique;
+        this.parametres = parametres;
+        this.connexions = connexions;
+        this.push = push;
+    }
+
+    /**
+     * Le solde fait foi : s il echoue, la synchro echoue. Les etapes
+     * suivantes sont des bonus et n empechent jamais de rendre le solde.
+     */
+    public Compte synchroniser(Utilisateur utilisateur, int jours) {
+        Compte compte = solde.actualiser(utilisateur);
+        etape("transactions", utilisateur, () -> lignes.rafraichir(utilisateur, jours));
+        etape("rapprochement", utilisateur, () -> rapprochement.rapprocher(utilisateur));
+        etape("abonnements", utilisateur, () -> notifierAbonnements(utilisateur));
+        etape("historique", utilisateur, () -> historique.capturer(utilisateur));
+        return compte;
+    }
+
+    public Compte synchroniser(Utilisateur utilisateur) {
+        return synchroniser(utilisateur, JOURS_SYNCHRO);
+    }
+
+    // ==================== Planification ====================
+
+    /** Chaque jour a midi : tout l historique de l import est recharge. */
+    @Scheduled(cron = "0 0 12 * * *", zone = "Europe/Paris")
+    public void rechargementDeMidi() {
+        for (ConnexionBancaire c : connexions.findAll()) {
+            Utilisateur u = c.getUtilisateur();
+            if (!consentementValide(u, c)) continue;
+            try {
+                synchroniser(u, LignesBancairesService.JOURS_MAX);
+                log.info("Rechargement de midi fait pour {}", u.getEmail());
+            } catch (Exception e) {
+                log.warn("Rechargement de midi echoue pour {} : {}", u.getEmail(), e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Toutes les heures a la demie : synchro des utilisateurs dont un recap
+     * (push ou e-mail) part a l heure suivante, pour qu il annonce un chiffre
+     * frais plutot que celui de la derniere ouverture de l app.
+     */
+    @Scheduled(cron = "0 30 * * * *", zone = "Europe/Paris")
+    public void synchroniserAvantRecap() {
+        int heureSuivante = (LocalTime.now(PARIS).getHour() + 1) % 24;
+        for (Parametres p : parametres.findAll()) {
+            boolean envoiPrevu = (p.isPushActif() && p.getHeureRecapPush() == heureSuivante)
+                || (p.isAlertesEmail() && p.getHeureRecap() == heureSuivante);
+            if (!envoiPrevu) continue;
+            Utilisateur u = p.getUtilisateur();
+            var connexion = connexions.findByUtilisateur(u);
+            if (connexion.isEmpty() || !consentementValide(u, connexion.get())) continue;
+            try {
+                synchroniser(u);
+            } catch (Exception e) {
+                log.warn("Synchronisation avant recap echouee pour {} : {}", u.getEmail(), e.getMessage());
+                push.envoyer(u, "Synchronisation impossible",
+                    "Le solde n a pas pu etre rafraichi. Le montant affiche date de la "
+                        + "derniere synchro reussie.", "/");
+            }
+        }
+    }
+
+    // ==================== Details ====================
+
+    private void notifierAbonnements(Utilisateur utilisateur) {
+        var ajoutes = abonnements.ajouterNouveaux(utilisateur);
+        if (ajoutes.isEmpty()) return;
+        String noms = String.join(", ", ajoutes.stream().map(a -> a.libelle()).limit(3).toList())
+            + (ajoutes.size() > 3 ? "..." : "");
+        push.envoyer(utilisateur,
+            ajoutes.size() == 1 ? "Nouvel abonnement detecte" : ajoutes.size() + " abonnements detectes",
+            noms + " : ajoute(s) au calendrier.", "/calendrier");
+    }
+
+    /**
+     * L expiration du consentement de 90 jours est la panne la plus sournoise :
+     * le solde se fige sans rien dire. On previent une semaine avant, et le
+     * jour ou c est trop tard.
+     */
+    private boolean consentementValide(Utilisateur utilisateur, ConnexionBancaire connexion) {
+        OffsetDateTime maintenant = OffsetDateTime.now(ZoneOffset.UTC);
+        if (connexion.getValidUntil().isBefore(maintenant)) {
+            if (LocalTime.now(PARIS).getHour() == 12) {
+                push.envoyer(utilisateur, "Connexion bancaire expiree",
+                    "Le consentement de 90 jours est arrive a terme. Reconnecte ta banque "
+                        + "pour que le solde reprenne sa mise a jour.", "/banque");
+            }
+            return false;
+        }
+        long joursRestants = ChronoUnit.DAYS.between(maintenant, connexion.getValidUntil());
+        if (joursRestants == JOURS_AVANT_EXPIRATION && LocalTime.now(PARIS).getHour() == 12) {
+            push.envoyer(utilisateur, "Connexion bancaire a renouveler",
+                "Ton consentement expire dans " + JOURS_AVANT_EXPIRATION
+                    + " jours. Reglages > Reconnecter ma banque.", "/parametres");
+        }
+        return true;
+    }
+
+    private void etape(String nom, Utilisateur utilisateur, Runnable action) {
+        try {
+            action.run();
+        } catch (Exception e) {
+            log.warn("Synchro {} : etape {} echouee : {}", utilisateur.getEmail(), nom, e.getMessage());
+        }
+    }
+}

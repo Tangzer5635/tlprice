@@ -1,8 +1,6 @@
 package fr.tlprice.services;
 
-import fr.tlprice.dto.AlerteSoldeDto;
 import fr.tlprice.dto.JourCalendrierDto;
-import fr.tlprice.dto.CapaciteEpargneDto;
 import fr.tlprice.dto.MouvementDto;
 import fr.tlprice.dto.ParametresDto;
 import fr.tlprice.dto.SoldeProjeteDto;
@@ -112,7 +110,7 @@ public class SoldeService {
         for (Transaction t : transactionRepository.findByUtilisateurAndDebiteeEnBanqueFalse(utilisateur)) {
             if (!t.getDateOperation().isAfter(dateProjection)) {
                 mouvements.add(new MouvementDto(t.getDateOperation(), t.getLibelle(),
-                    t.getMontant(), t.getType(), t.getCategorie(), "TRANSACTION", null, null));
+                    t.getMontant(), t.getType(), t.getCategorie(), "TRANSACTION", null, null, t.getId()));
             }
         }
 
@@ -183,90 +181,6 @@ public class SoldeService {
             : solde.subtract(m.getMontant());
     }
 
-    /**
-     * Verifie si le solde projete tombe sous le seuil au cours des 30
-     * prochains jours. Renvoie null-alerte si pas de seuil configure.
-     */
-    @Transactional(readOnly = true)
-    public AlerteSoldeDto verifierSeuil(Utilisateur utilisateur) {
-        Optional<Parametres> params = parametresRepository.findByUtilisateur(utilisateur);
-        java.math.BigDecimal seuil = params.map(Parametres::getSeuilAlerte).orElse(null);
-        LocalDate aujourdhui = LocalDate.now();
-        LocalDate fin = aujourdhui.plusDays(30);
-        SoldeProjeteDto projection = calculerSoldeProjete(utilisateur, fin);
-
-        java.math.BigDecimal solde = projection.getSoldeReel();
-        // Appliquer les mouvements deja passes
-        for (MouvementDto m : projection.getMouvements()) {
-            if (m.getDate().isBefore(aujourdhui)) {
-                solde = appliquer(solde, m);
-            }
-        }
-        java.math.BigDecimal min = solde;
-        LocalDate dateMin = aujourdhui;
-        for (MouvementDto m : projection.getMouvements()) {
-            if (m.getDate().isBefore(aujourdhui)) continue;
-            solde = appliquer(solde, m);
-            if (solde.compareTo(min) < 0) {
-                min = solde;
-                dateMin = m.getDate();
-            }
-        }
-        boolean alerte = seuil != null && min.compareTo(seuil) < 0;
-        return new AlerteSoldeDto(seuil, min, dateMin, alerte);
-    }
-
-    /**
-     * Combien on peut virer ailleurs sans passer sous son seuil de securite.
-     *
-     * Le raisonnement est simple et c est ce qui le rend fiable : on parcourt
-     * la periode, on retient le solde le plus bas atteint, et on retranche le
-     * seuil. Retirer davantage ferait forcement passer ce creux en dessous —
-     * peu importe qu on soit large le reste du temps.
-     *
-     * Sans seuil configure, on prend zero : la reponse devient « combien sans
-     * tomber a decouvert », ce qui reste la bonne question.
-     *
-     * Le resultat n est jamais negatif : « tu peux virer -120 euros » ne veut
-     * rien dire. Zero signifie qu il n y a pas de marge, et le creux affiche a
-     * cote dit a quel point.
-     */
-    @Transactional(readOnly = true)
-    public CapaciteEpargneDto capaciteEpargne(Utilisateur utilisateur, LocalDate horizon) {
-        Optional<Parametres> params = parametresRepository.findByUtilisateur(utilisateur);
-        java.math.BigDecimal seuil = params.map(Parametres::getSeuilAlerte).orElse(null);
-        boolean seuilConfigure = seuil != null;
-        if (seuil == null) seuil = java.math.BigDecimal.ZERO;
-
-        LocalDate aujourdhui = LocalDate.now();
-        if (horizon == null || horizon.isBefore(aujourdhui)) horizon = aujourdhui.plusDays(30);
-
-        SoldeProjeteDto projection = calculerSoldeProjete(utilisateur, horizon);
-
-        java.math.BigDecimal solde = projection.getSoldeReel();
-        // Les mouvements deja passes sont appliques sans compter dans le creux :
-        // ce qui est derriere nous ne contraint plus le virement.
-        for (MouvementDto m : projection.getMouvements()) {
-            if (m.getDate().isBefore(aujourdhui)) solde = appliquer(solde, m);
-        }
-
-        java.math.BigDecimal creux = solde;
-        LocalDate dateCreux = aujourdhui;
-        for (MouvementDto m : projection.getMouvements()) {
-            if (m.getDate().isBefore(aujourdhui)) continue;
-            solde = appliquer(solde, m);
-            if (solde.compareTo(creux) < 0) {
-                creux = solde;
-                dateCreux = m.getDate();
-            }
-        }
-
-        java.math.BigDecimal capacite = creux.subtract(seuil);
-        if (capacite.signum() < 0) capacite = java.math.BigDecimal.ZERO;
-
-        return new CapaciteEpargneDto(capacite, creux, dateCreux, seuil, horizon, seuilConfigure);
-    }
-
     /** Recupere ou cree les parametres de l utilisateur. */
     @Transactional
     public Parametres parametres(Utilisateur utilisateur) {
@@ -284,7 +198,6 @@ public class SoldeService {
         p.setEmail(dto.getEmail() == null || dto.getEmail().isBlank()
             ? utilisateur.getEmail() : dto.getEmail().toLowerCase().trim());
         p.setAlertesEmail(dto.isAlertesEmail());
-        p.setSeuilAlerte(dto.getSeuilAlerte());
         p.setHeureRecap(dto.getHeureRecap());
         p.setPushActif(dto.isPushActif());
         p.setHeureRecapPush(dto.getHeureRecapPush());

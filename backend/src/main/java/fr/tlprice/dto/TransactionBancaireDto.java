@@ -6,10 +6,12 @@ import lombok.Getter;
 
 import java.math.BigDecimal;
 
-/** Transaction bancaire enrichie pour l ecran d import. */
+/** Transaction bancaire enrichie, telle que l affiche l ecran Import. */
 @Getter
 @AllArgsConstructor
 public class TransactionBancaireDto {
+    /** Id de la ligne en cache (null pour une ligne construite a la volee, en test). */
+    private Long id;
     private String reference;
     private String date;
     /** Libelle brut renvoye par la banque. */
@@ -18,16 +20,22 @@ public class TransactionBancaireDto {
     private String libelleAuto;
     /** Categorie deduite par la regle, null sinon. */
     private Categorie categorieAuto;
-    /** true si une transaction ou echeance identique est deja en base. */
+    /** Id de la regle de renommage appliquee, pour la modifier depuis l import. */
+    private Long regleId;
+    /** true si la ligne est deja presente dans tlprice (liee ou equivalente). */
     private boolean dejaImporte;
+    /** true si l utilisateur l a masquee de l import. */
+    private boolean ignoree;
     private BigDecimal montant;
     private String type;
     /** Nom de l abonnement devine d apres le libelle, null si ca n en a pas l air. */
     private String nomAbonnement;
 
+    /** Forme courte, pour les calculs et les tests. */
     public TransactionBancaireDto(String reference, String date, String libelle, String libelleAuto,
                                   Categorie categorieAuto, boolean dejaImporte,
                                   BigDecimal montant, String type) {
-        this(reference, date, libelle, libelleAuto, categorieAuto, dejaImporte, montant, type, null);
+        this(null, reference, date, libelle, libelleAuto, categorieAuto, null, dejaImporte, false,
+            montant, type, null);
     }
 }

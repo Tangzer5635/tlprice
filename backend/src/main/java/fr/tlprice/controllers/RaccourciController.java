@@ -1,7 +1,7 @@
 package fr.tlprice.controllers;
 
 import fr.tlprice.entities.Transaction;
-import fr.tlprice.services.NotificationPaiementService;
+import fr.tlprice.notifications.NotificationPaiementService;
 import fr.tlprice.services.RaccourciService;
 import fr.tlprice.services.UtilisateurCourantService;
 import org.slf4j.Logger;

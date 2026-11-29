@@ -56,14 +56,6 @@ public class Parametres {
     @Column(nullable = false)
     private boolean pushSiVide = false;
 
-    /**
-     * Seuil d alerte : si le solde projete des 30 prochains jours passe
-     * dessous, un avertissement est affiche sur le dashboard et inclus dans
-     * le recap. null = seuil desactive.
-     */
-    @Column(precision = 12, scale = 2)
-    private BigDecimal seuilAlerte;
-
     /** Date du dernier envoi de recap email, pour eviter les doublons. */
     private LocalDate dernierRecap;
 

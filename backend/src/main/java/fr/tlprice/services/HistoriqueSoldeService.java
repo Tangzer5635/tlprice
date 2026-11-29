@@ -1,6 +1,5 @@
 package fr.tlprice.services;
 
-import fr.tlprice.dto.FiabiliteDto;
 import fr.tlprice.dto.PointHistoriqueDto;
 import fr.tlprice.dto.SoldeProjeteDto;
 import fr.tlprice.entities.Compte;
@@ -129,48 +128,4 @@ public class HistoriqueSoldeService {
         return points;
     }
 
-    /**
-     * La projection faite il y a 30 jours annoncait X pour aujourd hui ;
-     * le solde constate est Y. C est la seule mesure honnete de la qualite
-     * des previsions.
-     */
-    @Transactional(readOnly = true)
-    public FiabiliteDto fiabilite(Utilisateur utilisateur) {
-        LocalDate aujourdhui = LocalDate.now(PARIS);
-        List<HistoriqueSolde> tout =
-            historiqueRepository.findByUtilisateurOrderByDateAsc(utilisateur);
-        if (tout.isEmpty()) {
-            return new FiabiliteDto(null, null, null, null, 0);
-        }
-
-        int joursHistorique = (int) ChronoUnit.DAYS
-            .between(tout.get(0).getDate(), aujourdhui) + 1;
-
-        Optional<HistoriqueSolde> aujourdhuiPoint = historiqueRepository
-            .findByUtilisateurAndDate(utilisateur, aujourdhui);
-        if (aujourdhuiPoint.isEmpty()) {
-            return new FiabiliteDto(null, null, null, null, joursHistorique);
-        }
-        BigDecimal constate = aujourdhuiPoint.get().getSoldeReel();
-
-        // Le point dont la projection visait aujourd hui, a quelques jours
-        // pres : on prend le plus proche, l historique pouvant avoir des trous.
-        HistoriqueSolde meilleur = null;
-        long meilleurEcart = Long.MAX_VALUE;
-        for (HistoriqueSolde h : tout) {
-            if (h.getDateProjection() == null || h.getSoldeProjete() == null) continue;
-            long ecart = Math.abs(ChronoUnit.DAYS.between(h.getDateProjection(), aujourdhui));
-            if (ecart <= 3 && ecart < meilleurEcart) {
-                meilleur = h;
-                meilleurEcart = ecart;
-            }
-        }
-        if (meilleur == null) {
-            return new FiabiliteDto(null, null, constate, null, joursHistorique);
-        }
-
-        BigDecimal annonce = meilleur.getSoldeProjete();
-        return new FiabiliteDto(meilleur.getDate(), annonce, constate,
-            constate.subtract(annonce), joursHistorique);
-    }
 }

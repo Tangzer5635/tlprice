@@ -1,155 +1,154 @@
 package fr.tlprice.controllers;
 
+import fr.tlprice.banque.ConnexionBancaireService;
+import fr.tlprice.banque.LignesBancairesService;
+import fr.tlprice.banque.SynchronisationService;
 import fr.tlprice.dto.BanqueDto;
-import fr.tlprice.dto.TransactionBancaireDto;
 import fr.tlprice.dto.StatutBanqueDto;
+import fr.tlprice.dto.TransactionBancaireDto;
 import fr.tlprice.entities.Compte;
-import fr.tlprice.services.DetectionAbonnementService;
-import fr.tlprice.services.RapprochementApplePayService;
-import fr.tlprice.services.EnableBankingService;
-import fr.tlprice.services.HistoriqueSoldeService;
+import fr.tlprice.entities.LigneBancaire;
 import fr.tlprice.services.UtilisateurCourantService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+/** Connexion a la banque, synchronisation et transactions de l import. */
 @RestController
 @RequestMapping("/api/banque")
 public class BanqueController {
 
     private static final Logger log = LoggerFactory.getLogger(BanqueController.class);
 
-    private final EnableBankingService enableBankingService;
-    private final DetectionAbonnementService detectionAbonnements;
-    private final RapprochementApplePayService rapprochementApplePay;
-    private final HistoriqueSoldeService historique;
+    private final ConnexionBancaireService connexion;
+    private final LignesBancairesService lignes;
+    private final SynchronisationService synchronisation;
     private final UtilisateurCourantService utilisateurCourant;
-    private final String redirectUrl;
 
-    public BanqueController(EnableBankingService enableBankingService,
-                            HistoriqueSoldeService historique,
-                            UtilisateurCourantService utilisateurCourant,
-                            DetectionAbonnementService detectionAbonnements,
-                            RapprochementApplePayService rapprochementApplePay,
-                            @Value("${tlprice.redirect-url}") String redirectUrl) {
-        this.enableBankingService = enableBankingService;
-        this.historique = historique;
+    public BanqueController(ConnexionBancaireService connexion, LignesBancairesService lignes,
+                            SynchronisationService synchronisation,
+                            UtilisateurCourantService utilisateurCourant) {
+        this.connexion = connexion;
+        this.lignes = lignes;
+        this.synchronisation = synchronisation;
         this.utilisateurCourant = utilisateurCourant;
-        this.detectionAbonnements = detectionAbonnements;
-        this.rapprochementApplePay = rapprochementApplePay;
-        this.redirectUrl = redirectUrl;
     }
+
+    // ==================== Connexion ====================
 
     @GetMapping("/statut")
     public StatutBanqueDto statut() {
-        return enableBankingService.recupererStatut(utilisateurCourant.recuperer());
+        return connexion.recupererStatut(utilisateurCourant.recuperer());
     }
 
-    /**
-     * L URL de callback a declarer dans le champ "Allowed redirect URLs"
-     * de l application Enable Banking de chaque utilisateur.
-     */
+    /** URL de retour a declarer dans l application Enable Banking de l utilisateur. */
     @GetMapping("/redirect-url")
     public Map<String, Object> redirectUrl() {
-        Map<String, Object> corps = new java.util.HashMap<>();
-        corps.put("url", redirectUrl == null ? "" : redirectUrl);
-        // L ecran Banque affiche un avertissement au lieu de laisser
-        // l utilisateur declarer une URL locale chez Enable Banking et
-        // decouvrir le probleme apres s etre authentifie a sa banque.
-        corps.put("locale", fr.tlprice.services.EnableBankingService.urlLocale(redirectUrl));
-        corps.put("absente", redirectUrl == null || redirectUrl.isBlank());
+        String url = connexion.redirectUrlConfiguree();
+        Map<String, Object> corps = new HashMap<>();
+        corps.put("url", url == null ? "" : url);
+        corps.put("locale", ConnexionBancaireService.urlLocale(url));
+        corps.put("absente", url == null || url.isBlank());
         return corps;
     }
 
-    /** Enregistre l Application ID + la cle privee .pem de l utilisateur. */
+    /** Enregistre l Application ID + la cle privee .pem. */
     @PostMapping("/config")
-    public StatutBanqueDto enregistrerConfig(
-            @RequestParam("applicationId") String applicationId,
-            @RequestParam("clePrivee") MultipartFile clePrivee) throws Exception {
+    public StatutBanqueDto enregistrerConfig(@RequestParam("applicationId") String applicationId,
+                                             @RequestParam("clePrivee") MultipartFile clePrivee) throws Exception {
         if (applicationId == null || applicationId.isBlank()) {
             throw new IllegalArgumentException("Application ID manquant");
         }
         if (clePrivee == null || clePrivee.isEmpty()) {
             throw new IllegalArgumentException("Fichier de cle privee manquant");
         }
-        String pem = new String(clePrivee.getBytes(), StandardCharsets.UTF_8);
-        enableBankingService.enregistrerConfig(utilisateurCourant.recuperer(), applicationId, pem);
-        return enableBankingService.recupererStatut(utilisateurCourant.recuperer());
+        var utilisateur = utilisateurCourant.recuperer();
+        connexion.enregistrerConfig(utilisateur, applicationId,
+            new String(clePrivee.getBytes(), StandardCharsets.UTF_8));
+        return connexion.recupererStatut(utilisateur);
     }
 
     @GetMapping("/banques")
-    public List<BanqueDto> listerBanques(@RequestParam(defaultValue = "FR") String pays) {
-        return enableBankingService.listerBanques(utilisateurCourant.recuperer(),
-            pays.toUpperCase());
+    public List<BanqueDto> banques(@RequestParam(defaultValue = "FR") String pays) {
+        return connexion.listerBanques(utilisateurCourant.recuperer(), pays.toUpperCase());
     }
 
     @PostMapping("/choisir")
-    public StatutBanqueDto choisirBanque(@RequestBody Map<String, String> corps) {
-        String nom = corps.get("nom");
-        String pays = corps.get("pays");
-        if (nom == null || pays == null) {
+    public StatutBanqueDto choisir(@RequestBody Map<String, String> corps) {
+        if (corps.get("nom") == null || corps.get("pays") == null) {
             throw new IllegalArgumentException("Nom ou pays de la banque manquant");
         }
-        enableBankingService.choisirBanque(utilisateurCourant.recuperer(), nom, pays);
-        return enableBankingService.recupererStatut(utilisateurCourant.recuperer());
+        var utilisateur = utilisateurCourant.recuperer();
+        connexion.choisirBanque(utilisateur, corps.get("nom"), corps.get("pays"));
+        return connexion.recupererStatut(utilisateur);
     }
 
-    /** Renvoie l URL de la page d authentification de la banque. */
+    /** URL de la page d authentification de la banque. */
     @GetMapping("/connexion")
-    public Map<String, String> demarrerConnexion() {
-        return Map.of("url",
-            enableBankingService.demarrerAutorisation(utilisateurCourant.recuperer()));
+    public Map<String, String> demarrer() {
+        return Map.of("url", connexion.demarrerAutorisation(utilisateurCourant.recuperer()));
     }
 
-    /** Appele par le front au retour de la banque avec code + state. */
+    /** Retour de la banque (code + state). Charge aussitot tout l historique. */
     @PostMapping("/callback")
-    public StatutBanqueDto finaliserConnexion(@RequestBody Map<String, String> corps) {
+    public StatutBanqueDto callback(@RequestBody Map<String, String> corps) {
         String code = corps.get("code");
         String state = corps.get("state");
-        if (code == null || code.isBlank()) {
-            throw new IllegalStateException("Code d autorisation manquant");
+        if (code == null || code.isBlank()) throw new IllegalStateException("Code d autorisation manquant");
+        if (state == null || state.isBlank()) throw new IllegalStateException("State manquant");
+        var utilisateur = utilisateurCourant.recuperer();
+        connexion.finaliserConnexion(utilisateur, code, state);
+        try {
+            synchronisation.synchroniser(utilisateur, LignesBancairesService.JOURS_MAX);
+        } catch (Exception e) {
+            log.warn("Premiere synchronisation echouee : {}", e.getMessage());
         }
-        if (state == null || state.isBlank()) {
-            throw new IllegalStateException("State manquant");
-        }
-        enableBankingService.finaliserConnexion(utilisateurCourant.recuperer(), code, state);
-        return enableBankingService.recupererStatut(utilisateurCourant.recuperer());
+        return connexion.recupererStatut(utilisateur);
     }
 
-    /** Historique des transactions bancaires sur N jours (pour Import). */
-    @GetMapping("/transactions")
-    public List<TransactionBancaireDto> listerTransactions(
-            @RequestParam(defaultValue = "30") int jours) {
-        return enableBankingService.listerTransactionsBancaires(
-            utilisateurCourant.recuperer(), jours);
-    }
+    // ==================== Synchronisation ====================
 
-    /** Recupere le solde bancaire et met a jour le compte local. */
+    /** Solde, transactions recentes, rapprochement, abonnements, historique. */
     @PostMapping("/synchroniser")
     public Compte synchroniser() {
+        return synchronisation.synchroniser(utilisateurCourant.recuperer());
+    }
+
+    // ==================== Transactions (import) ====================
+
+    /** Transactions en cache : instantane, sans appel a la banque. */
+    @GetMapping("/transactions")
+    public List<TransactionBancaireDto> transactions(@RequestParam(defaultValue = "30") int jours) {
+        return lignes.lister(utilisateurCourant.recuperer(), jours);
+    }
+
+    /** Recharge tout l historique depuis la banque (fait aussi chaque jour a midi). */
+    @PostMapping("/transactions/actualiser")
+    public Map<String, Integer> actualiser() {
         var utilisateur = utilisateurCourant.recuperer();
-        Compte compte = enableBankingService.synchroniser(utilisateur);
-        // Les depenses Apple Pay que la banque vient de debiter quittent
-        // l attente, en meme temps que le solde : jamais comptees deux fois.
-        try {
-            rapprochementApplePay.rapprocher(utilisateur);
-        } catch (Exception e) {
-            log.warn("Rapprochement des depenses en attente echoue : {}", e.getMessage());
-        }
-        historique.capturer(utilisateur);
-        // Les abonnements apparus sur le releve rejoignent le calendrier.
-        // Un echec ici ne doit pas faire echouer la synchro du solde.
-        try {
-            detectionAbonnements.ajouterNouveaux(utilisateur);
-        } catch (Exception e) {
-            log.warn("Detection des abonnements echouee : {}", e.getMessage());
-        }
-        return compte;
+        synchronisation.synchroniser(utilisateur, LignesBancairesService.JOURS_MAX);
+        return Map.of("lignes", lignes.lignes(utilisateur, LignesBancairesService.JOURS_MAX).size());
+    }
+
+    @PatchMapping("/transactions/{id}/ignoree")
+    public Map<String, Boolean> ignorer(@PathVariable Long id, @RequestBody Map<String, Boolean> corps) {
+        boolean ignoree = Boolean.TRUE.equals(corps.get("ignoree"));
+        lignes.ignorer(utilisateurCourant.recuperer(), id, ignoree);
+        return Map.of("ignoree", ignoree);
+    }
+
+    /** Lie une ligne a l operation ou a la depense creee depuis elle dans l import. */
+    @PostMapping("/transactions/{id}/lien")
+    public Map<String, Boolean> lier(@PathVariable Long id, @RequestBody Map<String, Object> corps) {
+        LigneBancaire.Lien lien = LigneBancaire.Lien.valueOf(String.valueOf(corps.get("type")));
+        Long cible = corps.get("cibleId") == null ? null : Long.valueOf(corps.get("cibleId").toString());
+        lignes.lier(utilisateurCourant.recuperer(), id, lien, cible);
+        return Map.of("lie", true);
     }
 }

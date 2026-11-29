@@ -14,7 +14,6 @@ public class ParametresDto {
     @Email
     private String email;
     private boolean alertesEmail;
-    private BigDecimal seuilAlerte;
 
     /** Heure d envoi du recap EMAIL, 0-23 (heure de Paris). Defaut 8. */
     @jakarta.validation.constraints.Min(0)

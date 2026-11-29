@@ -1,283 +1,149 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { api } from "../lib/client";
+import type { Categorie } from "../lib/categories";
+import { jourLong, prochaineDate } from "../lib/format";
+import type { TransactionBancaire } from "../lib/types";
+import { useAction, useChargement } from "../hooks/useChargement";
+import { useStatutBanque } from "../hooks/useStatutBanque";
 import FeuilleBasse from "../components/FeuilleBasse";
-import {
-  api,
-  CATEGORIES,
-  ErreurApi,
-  euros,
-  LIBELLES_CATEGORIES,
-  TransactionBancaire,
-} from "../api";
+import FormulaireOperation, { type SaisieOperation } from "../components/operations/FormulaireOperation";
+import FormulairePonctuel, { type SaisiePonctuelle } from "../components/import/FormulairePonctuel";
+import LigneImport from "../components/import/LigneImport";
+import { Bouton, Chargement, EnTetePage, Message, Puces, Vide } from "../components/ui";
 
-type Statut = { connectee: boolean };
+type Formulaire = { mode: "recurrent" | "ponctuel"; ligne: TransactionBancaire };
 
-type ModeModal = "recurrent" | "ponctuel";
+/** Nom propose pour une ligne : la regle apprise, sinon l abonnement reconnu. */
+const nomPropose = (l: TransactionBancaire) => l.libelleAuto ?? l.nomAbonnement ?? l.libelle;
 
-type FormulaireModal = {
-  mode: ModeModal;
-  libelleOriginal: string;
-  libelle: string;
-  montant: string;
-  type: "DEBIT" | "CREDIT";
-  frequence: "HEBDOMADAIRE" | "MENSUELLE" | "ANNUELLE";
-  jourDuMois: string;
-  categorie: string;
-  date: string;
-};
-
-const NOMS_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
-const NOMS_MOIS = ["janvier", "fevrier", "mars", "avril", "mai", "juin",
-  "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
-
-const jourLisible = (iso: string) => {
-  const d = new Date(iso + "T00:00:00");
-  return NOMS_JOURS[d.getDay()] + " " + d.getDate() + " " + NOMS_MOIS[d.getMonth()];
-};
+const categorieProposee = (l: TransactionBancaire): Categorie =>
+  l.categorieAuto ?? (l.type === "CREDIT" ? "REVENUS" : l.nomAbonnement ? "ABONNEMENTS" : "AUTRE");
 
 /**
- * Formate une Date en YYYY-MM-DD en LOCAL (evite le decalage UTC).
- * Ne PAS utiliser toISOString qui convertit en UTC.
+ * L historique bancaire, lu depuis le cache du serveur (instantane). Il est
+ * recharge tout seul a chaque synchro et chaque jour a midi.
  */
-const formatLocal = (d: Date): string => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const j = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${j}`;
-};
-
-/** Prochaine occurrence en fonction de la frequence, sans piege de fuseau. */
-const prochaineDate = (iso: string, frequence: string): string => {
-  const [y, m, j] = iso.split("-").map(Number);
-  const d = new Date(y, m - 1, j);
-  if (frequence === "HEBDOMADAIRE") d.setDate(d.getDate() + 7);
-  else if (frequence === "MENSUELLE") d.setMonth(d.getMonth() + 1);
-  else d.setFullYear(d.getFullYear() + 1);
-  return formatLocal(d);
-};
-
 export default function Import() {
-  const [connectee, setConnectee] = useState<boolean | null>(null);
+  const { connectee, chargement: chargementBanque } = useStatutBanque();
   const [jours, setJours] = useState(30);
-  const [transactions, setTransactions] = useState<TransactionBancaire[]>([]);
-  const [chargement, setChargement] = useState(false);
-  const [traitees, setTraitees] = useState<Set<string>>(new Set());
-  const [modal, setModal] = useState<FormulaireModal | null>(null);
-  const [edition, setEdition] = useState<string | null>(null); // identifiant de la ligne en cours d edition
-  const [libelleEdit, setLibelleEdit] = useState("");
-  const [categorieEdit, setCategorieEdit] = useState("AUTRE");
-  const [message, setMessage] = useState("");
-  const [erreur, setErreur] = useState("");
-  // N afficher que les lignes que tlprice suppose etre des abonnements
   const [abonnementsSeuls, setAbonnementsSeuls] = useState(false);
-  const [ajoutEnCours, setAjoutEnCours] = useState<string | null>(null);
+  const [voirIgnorees, setVoirIgnorees] = useState(false);
+  const [enRenommage, setEnRenommage] = useState<number | null>(null);
+  const [formulaire, setFormulaire] = useState<Formulaire | null>(null);
+  const [message, setMessage] = useState("");
+  const action = useAction();
 
-  useEffect(() => {
-    api.get("/api/banque/statut")
-      .then((s: Statut) => setConnectee(s.connectee))
-      .catch(() => setConnectee(false));
-  }, []);
-
-  const charger = async (n: number) => {
-    setChargement(true);
-    setErreur("");
-    setMessage("");
-    try {
-      const t = await api.get("/api/banque/transactions?jours=" + n);
-      setTransactions(t);
-      setTraitees(new Set());
-    } catch (e) {
-      setErreur(e instanceof ErreurApi ? e.message : "Erreur inattendue");
-    } finally {
-      setChargement(false);
-    }
-  };
-
-  useEffect(() => {
-    if (connectee) charger(jours);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connectee]);
-
-  const identifiant = (t: TransactionBancaire) =>
-    t.reference ?? (t.date + "|" + t.libelle + "|" + t.montant + "|" + t.type);
-
-  const restantes = useMemo(
-    () => transactions.filter((t) =>
-      !traitees.has(identifiant(t)) && (!abonnementsSeuls || t.nomAbonnement !== null)),
-    [transactions, traitees, abonnementsSeuls]
+  const { donnees: lignes, chargement, erreur, recharger } = useChargement<TransactionBancaire[]>(
+    () => api.get("/api/banque/transactions?jours=" + jours),
+    [jours]
   );
 
-  const nombreAbonnementsProbables = useMemo(
-    () => transactions.filter((t) => t.nomAbonnement !== null && !t.dejaImporte).length,
-    [transactions]
+  const visibles = useMemo(
+    () => (lignes ?? []).filter((l) => (voirIgnorees || !l.ignoree) && (!abonnementsSeuls || l.nomAbonnement !== null)),
+    [lignes, voirIgnorees, abonnementsSeuls]
   );
+  const probables = (lignes ?? []).filter((l) => l.nomAbonnement !== null && !l.dejaImporte && !l.ignoree).length;
 
-  /**
-   * Ajout en un clic : operation mensuelle, le meme jour du mois, a partir
-   * de la prochaine echeance. Pour regler la frequence ou le montant, le
-   * bouton « Recurrent » ouvre le formulaire complet.
-   */
-  const ajouterAbonnement = async (t: TransactionBancaire) => {
-    const id = identifiant(t);
-    const libelle = t.libelleAuto ?? t.nomAbonnement ?? t.libelle;
-    setAjoutEnCours(id);
-    setErreur("");
-    try {
-      await api.post("/api/operations", {
-        libelle,
-        montant: t.montant,
-        type: t.type,
-        frequence: "MENSUELLE",
-        jourDuMois: new Date(t.date + "T00:00:00").getDate(),
-        categorie: t.categorieAuto ?? (t.type === "CREDIT" ? "REVENUS" : "ABONNEMENTS"),
-        dateDebut: prochaineDate(t.date, "MENSUELLE"),
-        active: true,
-      });
-      // Les autres occurrences du meme abonnement disparaissent de la liste
-      const nouveau = new Set(traitees);
-      for (const autre of transactions) {
-        if ((autre.libelleAuto ?? autre.nomAbonnement ?? autre.libelle) === libelle
-            && autre.type === t.type) {
-          nouveau.add(identifiant(autre));
-        }
-      }
-      nouveau.add(id);
-      setTraitees(nouveau);
-      setMessage(`${libelle} ajoute aux abonnements (le ${new Date(t.date + "T00:00:00").getDate()} de chaque mois).`);
-    } catch (e) {
-      setErreur(e instanceof Error ? e.message : "Erreur");
-    } finally {
-      setAjoutEnCours(null);
-    }
-  };
-
-  // Groupement par date
   const parJour = useMemo(() => {
     const groupes = new Map<string, TransactionBancaire[]>();
-    for (const t of restantes) {
-      const liste = groupes.get(t.date) ?? [];
-      liste.push(t);
-      groupes.set(t.date, liste);
-    }
+    for (const l of visibles) groupes.set(l.date, [...(groupes.get(l.date) ?? []), l]);
     return Array.from(groupes.entries()).sort(([a], [b]) => b.localeCompare(a));
-  }, [restantes]);
+  }, [visibles]);
 
-  const commencerEdition = (t: TransactionBancaire) => {
-    setEdition(identifiant(t));
-    setLibelleEdit(t.libelleAuto ?? t.libelle);
-    setCategorieEdit(t.categorieAuto ?? "AUTRE");
+  // ---- Actions ----
+
+  const lier = (ligne: TransactionBancaire, type: "IMPORT" | "PONCTUELLE", cibleId: number) =>
+    api.post(`/api/banque/transactions/${ligne.id}/lien`, { type, cibleId });
+
+  /** Retenir le nom choisi pour les prochaines lignes semblables. */
+  const apprendre = async (ligne: TransactionBancaire, libelle: string, categorie: Categorie) => {
+    if (libelle === ligne.libelle && ligne.libelleAuto === null) return;
+    try {
+      await api.post("/api/regles-renommage", { libelleOriginal: ligne.libelle, libelleFinal: libelle, categorie });
+    } catch {
+      /* libelle trop generique pour une regle : sans gravite */
+    }
   };
 
-  const sauvegarderRegle = async () => {
-    if (!edition) return;
-    const source = transactions.find((t) => identifiant(t) === edition);
-    if (!source) return;
-    if (!libelleEdit.trim()) return;
-    setErreur("");
-    try {
-      await api.post("/api/regles-renommage", {
-        libelleOriginal: source.libelle,
-        libelleFinal: libelleEdit.trim(),
-        categorie: categorieEdit,
+  const creerOperation = async (ligne: TransactionBancaire, saisie: SaisieOperation) => {
+    const op = await api.post("/api/operations", saisie);
+    await apprendre(ligne, saisie.libelle, saisie.categorie);
+    await lier(ligne, "IMPORT", op.id);
+  };
+
+  const ajouterAbonnement = (ligne: TransactionBancaire) =>
+    action.executer(async () => {
+      const jour = new Date(ligne.date + "T00:00:00").getDate();
+      await creerOperation(ligne, {
+        libelle: nomPropose(ligne),
+        montant: ligne.montant,
+        type: ligne.type,
+        frequence: "MENSUELLE",
+        jourDuMois: jour,
+        categorie: categorieProposee(ligne),
+        dateDebut: prochaineDate(ligne.date, "MENSUELLE"),
+        dateFin: null,
+        active: true,
       });
-      setEdition(null);
-      setMessage("Regle enregistree. Elle sera appliquee aux prochains imports.");
-      // Recharger pour propager la regle sur toutes les lignes similaires
-      await charger(jours);
-    } catch (e) {
-      setErreur(e instanceof Error ? e.message : "Erreur");
-    }
-  };
-
-  const marquerTraitee = (t: TransactionBancaire) => {
-    const nouveau = new Set(traitees);
-    nouveau.add(identifiant(t));
-    setTraitees(nouveau);
-  };
-
-  const ouvrirModal = (t: TransactionBancaire, mode: ModeModal) => {
-    setModal({
-      mode,
-      libelleOriginal: t.libelle,
-      libelle: t.libelleAuto ?? t.libelle,
-      montant: String(t.montant),
-      type: t.type,
-      frequence: "MENSUELLE",
-      jourDuMois: String(new Date(t.date + "T00:00:00").getDate()),
-      categorie: t.categorieAuto ?? "AUTRE",
-      date: mode === "recurrent" ? prochaineDate(t.date, "MENSUELLE") : t.date,
+      setMessage(`${nomPropose(ligne)} ajoute aux abonnements (le ${jour} de chaque mois).`);
+      await recharger();
     });
+
+  const validerRecurrent = async (saisie: SaisieOperation) => {
+    if (!formulaire) return;
+    await creerOperation(formulaire.ligne, saisie);
+    setFormulaire(null);
+    setMessage(`${saisie.libelle} ajoute aux operations recurrentes.`);
+    await recharger();
   };
 
-  const changerFrequenceModal = (f: FormulaireModal["frequence"]) => {
-    if (!modal || modal.mode !== "recurrent") return;
-    // Recale la date sur la nouvelle periode
-    const original = transactions.find((t) => t.libelle === modal.libelleOriginal);
-    setModal({
-      ...modal,
-      frequence: f,
-      date: original ? prochaineDate(original.date, f) : modal.date,
+  const validerPonctuel = async (saisie: SaisiePonctuelle) => {
+    if (!formulaire) return;
+    // La ligne vient de la banque : la depense est deja debitee.
+    const t = await api.post("/api/transactions", { ...saisie, debiteeEnBanque: true });
+    await apprendre(formulaire.ligne, saisie.libelle, saisie.categorie);
+    await lier(formulaire.ligne, "PONCTUELLE", t.id);
+    setFormulaire(null);
+    setMessage(`${saisie.libelle} ajoute.`);
+    await recharger();
+  };
+
+  const enregistrerNom = (ligne: TransactionBancaire, libelle: string, categorie: Categorie) =>
+    action.executer(async () => {
+      await api.post("/api/regles-renommage", { libelleOriginal: ligne.libelle, libelleFinal: libelle, categorie });
+      setEnRenommage(null);
+      setMessage("Regle enregistree : les lignes semblables portent maintenant ce nom.");
+      await recharger();
     });
-  };
 
-  const valider = async () => {
-    if (!modal) return;
-    setErreur("");
-    try {
-      if (modal.mode === "recurrent") {
-        await api.post("/api/operations", {
-          libelle: modal.libelle,
-          montant: Number(modal.montant.replace(",", ".")),
-          type: modal.type,
-          frequence: modal.frequence,
-          jourDuMois: modal.frequence === "MENSUELLE" ? Number(modal.jourDuMois) : null,
-          categorie: modal.categorie,
-          dateDebut: modal.date,
-          active: true,
-        });
-      } else {
-        await api.post("/api/transactions", {
-          libelle: modal.libelle,
-          montant: Number(modal.montant.replace(",", ".")),
-          type: modal.type,
-          categorie: modal.categorie,
-          dateOperation: modal.date,
-          debiteeEnBanque: true,
-        });
-      }
+  const oublierRegle = (ligne: TransactionBancaire) =>
+    action.executer(async () => {
+      await api.supprimer("/api/regles-renommage/" + ligne.regleId);
+      setEnRenommage(null);
+      await recharger();
+    });
 
-      // Apprentissage : si le libelle a change vs le libelle brut de la banque
-      if (modal.libelle.trim() !== modal.libelleOriginal.trim()) {
-        try {
-          await api.post("/api/regles-renommage", {
-            libelleOriginal: modal.libelleOriginal,
-            libelleFinal: modal.libelle,
-            categorie: modal.categorie,
-          });
-        } catch {
-          /* Ok si le motif est trop generique, on ne bloque pas la creation */
-        }
-      }
+  const ignorer = (ligne: TransactionBancaire) =>
+    action.executer(async () => {
+      await api.patch(`/api/banque/transactions/${ligne.id}/ignoree`, { ignoree: !ligne.ignoree });
+      await recharger();
+    });
 
-      const origine = transactions.find((t) => t.libelle === modal.libelleOriginal
-        && t.montant === Number(modal.montant.replace(",", "."))
-        && t.type === modal.type);
-      if (origine) marquerTraitee(origine);
-      setMessage(modal.mode === "recurrent"
-        ? "Ajoute aux operations recurrentes."
-        : "Ajoute aux transactions ponctuelles.");
-      setModal(null);
-    } catch (e) {
-      setErreur(e instanceof Error ? e.message : "Erreur");
-    }
-  };
+  const actualiser = () =>
+    action.executer(async () => {
+      await api.post("/api/banque/transactions/actualiser");
+      setMessage("Historique recharge depuis ta banque.");
+      await recharger();
+    });
 
-  if (connectee === null) return <p className="attente">Chargement…</p>;
+  // ---- Affichage ----
 
+  if (chargementBanque) return <Chargement />;
   if (!connectee) {
     return (
       <div>
-        <h1 className="titre-page">Import bancaire</h1>
+        <EnTetePage titre="Import bancaire" intro="Connecte d abord ta banque pour retrouver tes transactions ici." />
         <Link to="/banque" className="bouton">Connecter ma banque</Link>
       </div>
     );
@@ -285,222 +151,95 @@ export default function Import() {
 
   return (
     <div>
-      <h1 className="titre-page">Import bancaire</h1>
+      <EnTetePage
+        titre="Import bancaire"
+        intro="Transforme tes transactions en abonnements, operations recurrentes ou depenses. Touche un nom pour le renommer : tlprice retiendra la regle."
+        actions={<Bouton variante="texte" onClick={actualiser} occupe={action.occupe}>Recharger depuis la banque</Bouton>}
+      />
 
+      <Puces<number>
+        etiquette="Periode"
+        valeur={jours}
+        onChange={setJours}
+        options={[30, 60, 90].map((n) => ({ valeur: n, libelle: n + " jours" }))}
+      />
       <div className="horizon-puces">
-        <span className="etiquette">Periode</span>
-        {[30, 60, 90].map((n) => (
-          <button
-            key={n}
-            className={"puce" + (jours === n ? " active" : "")}
-            onClick={() => { setJours(n); charger(n); }}
-          >
-            {n} jours
-          </button>
-        ))}
-        <button className="bouton-texte" onClick={() => charger(jours)}>Actualiser</button>
-        <Link to="/regles" className="bouton-texte">Gerer les regles</Link>
-        <button
-          className={"puce" + (abonnementsSeuls ? " active" : "")}
-          onClick={() => setAbonnementsSeuls(!abonnementsSeuls)}
-        >
-          Abonnements probables ({nombreAbonnementsProbables})
+        <button className={"puce" + (abonnementsSeuls ? " active" : "")} onClick={() => setAbonnementsSeuls(!abonnementsSeuls)}>
+          Abonnements probables ({probables})
         </button>
-        {restantes.length > 0 && (
-          <span className="etiquette">
-            {restantes.length} / {transactions.length}
-          </span>
-        )}
+        <button className={"puce" + (voirIgnorees ? " active" : "")} onClick={() => setVoirIgnorees(!voirIgnorees)}>
+          Lignes ignorees
+        </button>
       </div>
 
-      {message && <p className="message-info">{message}</p>}
-      {erreur && <p className="message-erreur">{erreur}</p>}
-      {chargement && <p className="attente">Chargement des transactions…</p>}
-
-      {!chargement && transactions.length === 0 && (
-        <p className="vide">Aucune transaction sur cette periode.</p>
-      )}
+      <Message>{message}</Message>
+      <Message type="erreur">{erreur || action.erreur}</Message>
+      {chargement && !lignes && <Chargement>Chargement des transactions…</Chargement>}
+      {lignes && parJour.length === 0 && <Vide>Aucune transaction sur cette periode.</Vide>}
 
       {parJour.map(([date, liste]) => (
         <section key={date} className="groupe-jour">
-          <h3 className="jour-titre">{jourLisible(date)}</h3>
+          <h3 className="jour-titre">{jourLong(date)}</h3>
           <ul className="liste-import">
-            {liste.map((t) => {
-              const libelleAffiche = t.libelleAuto ?? t.libelle;
-              return (
-                <li key={identifiant(t)} className="ligne-import">
-                  {edition === identifiant(t) ? (
-                    <span className="edition-inline">
-                      <input
-                        value={libelleEdit}
-                        onChange={(e) => setLibelleEdit(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") sauvegarderRegle();
-                          if (e.key === "Escape") setEdition(null);
-                        }}
-                        autoFocus
-                      />
-                      <select
-                        value={categorieEdit}
-                        onChange={(e) => setCategorieEdit(e.target.value)}
-                      >
-                        {CATEGORIES.map((c) => (
-                          <option key={c} value={c}>{LIBELLES_CATEGORIES[c]}</option>
-                        ))}
-                      </select>
-                      <button className="bouton-texte" onClick={sauvegarderRegle}>Enregistrer</button>
-                      <button className="bouton-texte" onClick={() => setEdition(null)}>x</button>
-                    </span>
-                  ) : (
-                    <span
-                      className="mouvement-libelle libelle-cliquable"
-                      title={t.libelle + " (clic pour renommer)"}
-                      onClick={() => commencerEdition(t)}
-                    >
-                      {libelleAffiche}
-                      {t.libelleAuto && <em className="badge auto">auto</em>}
-                      {t.nomAbonnement && !t.dejaImporte && (
-                        <em className="badge abonnement" title={"Ressemble a un abonnement : " + t.nomAbonnement}>
-                          abonnement ?
-                        </em>
-                      )}
-                      {t.dejaImporte && <em className="badge deja">deja importe</em>}
-                    </span>
-                  )}
-                  <span
-                    className={
-                      "mouvement-montant " +
-                      (t.type === "DEBIT" ? "texte-debit" : "texte-credit")
-                    }
-                  >
-                    {t.type === "DEBIT" ? "−" : "+"} {euros(t.montant)}
-                  </span>
-                  <span className="actions-import">
-                    <button
-                      className={"bouton petit" + (t.nomAbonnement ? " accent" : " secondaire")}
-                      onClick={() => ajouterAbonnement(t)}
-                      disabled={ajoutEnCours === identifiant(t) || t.dejaImporte}
-                      title="Ajouter comme abonnement mensuel, le meme jour chaque mois"
-                    >
-                      {ajoutEnCours === identifiant(t) ? "Ajout…" : "+ Abonnement"}
-                    </button>
-                    <button className="bouton petit" onClick={() => ouvrirModal(t, "recurrent")}>
-                      Recurrent
-                    </button>
-                    <button className="bouton secondaire petit" onClick={() => ouvrirModal(t, "ponctuel")}>
-                      Ponctuel
-                    </button>
-                    <button className="bouton-texte" onClick={() => marquerTraitee(t)}>
-                      Ignorer
-                    </button>
-                  </span>
-                </li>
-              );
-            })}
+            {liste.map((l) => (
+              <LigneImport
+                key={l.id}
+                ligne={l}
+                enRenommage={enRenommage === l.id}
+                occupe={action.occupe}
+                onRenommer={() => setEnRenommage(l.id)}
+                onEnregistrerNom={(libelle, categorie) => enregistrerNom(l, libelle, categorie)}
+                onOublierRegle={() => oublierRegle(l)}
+                onAnnulerRenommage={() => setEnRenommage(null)}
+                onAbonnement={() => ajouterAbonnement(l)}
+                onRecurrent={() => setFormulaire({ mode: "recurrent", ligne: l })}
+                onPonctuel={() => setFormulaire({ mode: "ponctuel", ligne: l })}
+                onIgnorer={() => ignorer(l)}
+              />
+            ))}
           </ul>
         </section>
       ))}
 
-      {modal && (
+      {formulaire && (
         <FeuilleBasse
-          onFermer={() => setModal(null)}
+          onFermer={() => setFormulaire(null)}
           titre={
             <>
               <p className="hero-eyebrow">
-                {modal.mode === "recurrent" ? "Nouvelle operation recurrente" : "Nouvelle transaction ponctuelle"}
+                {formulaire.mode === "recurrent" ? "Nouvelle operation recurrente" : "Nouvelle depense ponctuelle"}
               </p>
-              <p className="note">Libelle bancaire : <em>{modal.libelleOriginal}</em></p>
+              <p className="note">Libelle bancaire : <em>{formulaire.ligne.libelle}</em></p>
             </>
           }
         >
-          <div className="formulaire">
-            <label>
-              Libelle
-              <input
-                value={modal.libelle}
-                onChange={(e) => setModal({ ...modal, libelle: e.target.value })}
-              />
-              <em className="note-inline">
-                Si tu le renommes, tlprice retiendra la regle et l appliquera aux
-                futurs imports similaires.
-              </em>
-            </label>
-            <label>
-              Montant
-              <input
-                inputMode="decimal"
-                value={modal.montant}
-                onChange={(e) => setModal({ ...modal, montant: e.target.value })}
-              />
-            </label>
-            <label>
-              Sens
-              <select
-                value={modal.type}
-                onChange={(e) => setModal({ ...modal, type: e.target.value as "DEBIT" | "CREDIT" })}
-              >
-                <option value="DEBIT">Debit (depense)</option>
-                <option value="CREDIT">Credit (recette)</option>
-              </select>
-            </label>
-            {modal.mode === "recurrent" && (
-              <>
-                <label>
-                  Frequence
-                  <select
-                    value={modal.frequence}
-                    onChange={(e) => changerFrequenceModal(e.target.value as FormulaireModal["frequence"])}
-                  >
-                    <option value="MENSUELLE">Mensuelle</option>
-                    <option value="HEBDOMADAIRE">Hebdomadaire</option>
-                    <option value="ANNUELLE">Annuelle</option>
-                  </select>
-                </label>
-                {modal.frequence === "MENSUELLE" && (
-                  <label>
-                    Jour du mois
-                    <input
-                      type="number"
-                      min={1}
-                      max={31}
-                      value={modal.jourDuMois}
-                      onChange={(e) => setModal({ ...modal, jourDuMois: e.target.value })}
-                    />
-                  </label>
-                )}
-              </>
-            )}
-            <label>
-              Categorie
-              <select
-                value={modal.categorie}
-                onChange={(e) => setModal({ ...modal, categorie: e.target.value })}
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{LIBELLES_CATEGORIES[c]}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {modal.mode === "recurrent" ? "Prochaine echeance" : "Date"}
-              <input
-                type="date"
-                value={modal.date}
-                onChange={(e) => setModal({ ...modal, date: e.target.value })}
-              />
-              {modal.mode === "recurrent" && (
-                <em className="note-inline">
-                  Pre-rempli apres l occurrence deja debitee pour eviter le
-                  double comptage.
-                </em>
-              )}
-            </label>
-            <div className="actions-modal">
-              <button className="bouton" onClick={valider}>
-                Creer
-              </button>
-            </div>
-          </div>
+          {formulaire.mode === "recurrent" ? (
+            <FormulaireOperation
+              libelleValider="Creer"
+              preremplie={{
+                libelle: nomPropose(formulaire.ligne),
+                montant: formulaire.ligne.montant,
+                type: formulaire.ligne.type,
+                frequence: "MENSUELLE",
+                jourDuMois: new Date(formulaire.ligne.date + "T00:00:00").getDate(),
+                categorie: categorieProposee(formulaire.ligne),
+                // Apres l occurrence deja debitee : pas de double comptage.
+                dateDebut: prochaineDate(formulaire.ligne.date, "MENSUELLE"),
+              }}
+              onValider={validerRecurrent}
+            />
+          ) : (
+            <FormulairePonctuel
+              initiale={{
+                libelle: nomPropose(formulaire.ligne),
+                montant: formulaire.ligne.montant,
+                type: formulaire.ligne.type,
+                categorie: categorieProposee(formulaire.ligne),
+                dateOperation: formulaire.ligne.date,
+              }}
+              onValider={validerPonctuel}
+            />
+          )}
         </FeuilleBasse>
       )}
     </div>

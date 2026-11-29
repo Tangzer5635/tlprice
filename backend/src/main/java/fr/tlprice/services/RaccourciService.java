@@ -152,7 +152,10 @@ public class RaccourciService {
 
         Optional<RegleRenommage> regle = reglesService.appliquer(utilisateur, marchand);
         t.setLibelle(regle.map(RegleRenommage::getLibelleFinal).orElse(marchand));
-        t.setCategorie(regle.map(RegleRenommage::getCategorie).orElse(Categorie.AUTRE));
+        final String nomMarchand = marchand;
+        t.setCategorie(regle.map(RegleRenommage::getCategorie).orElseGet(() ->
+            AbonnementsConnus.deviner(nomMarchand)
+                .map(AbonnementsConnus::categorie).orElse(Categorie.AUTRE)));
 
         Transaction enregistree = transactionRepository.save(t);
         log.info("Paiement Apple Pay enregistre : {} {}", montant, t.getLibelle());

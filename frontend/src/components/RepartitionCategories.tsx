@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { euros, LIBELLES_CATEGORIES } from "../api";
+import { euros, libelleCategorie } from "../api";
 
 type MouvementCat = {
   montant: number;
@@ -56,7 +56,7 @@ export default function RepartitionCategories({
         aria-label={lignes
           .map(
             (l) =>
-              (LIBELLES_CATEGORIES[l.cle] ?? l.cle) +
+              libelleCategorie(l.cle) +
               " " +
               Math.round(l.part) +
               "%"
@@ -72,7 +72,7 @@ export default function RepartitionCategories({
               background: TEINTES[l.cle] ?? TEINTES.AUTRE,
             }}
             title={
-              (LIBELLES_CATEGORIES[l.cle] ?? l.cle) + " · " + euros(l.montant)
+              libelleCategorie(l.cle) + " · " + euros(l.montant)
             }
           />
         ))}
@@ -86,7 +86,7 @@ export default function RepartitionCategories({
               style={{ background: TEINTES[l.cle] ?? TEINTES.AUTRE }}
             />
             <span className="repartition-nom">
-              {LIBELLES_CATEGORIES[l.cle] ?? l.cle}
+              {libelleCategorie(l.cle)}
             </span>
             <span className="repartition-montant">{euros(l.montant)}</span>
             <span className="repartition-part">{Math.round(l.part)} %</span>
