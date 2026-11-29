@@ -5,6 +5,10 @@ import type { JourCalendrier } from "../../lib/types";
 /** Au-dela, le geste horizontal est un changement de mois. */
 const SEUIL_BALAYAGE = 60;
 
+/** Au-dela de 1 000 euros, sans les centimes : la case d un jour est etroite sur telephone. */
+const ENTIER = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const soldeCourt = (v: number) => (Math.abs(v) >= 1000 ? ENTIER.format(v) : euros(v));
+
 type Props = {
   jours: JourCalendrier[];
   /** -1 = mois precedent, +1 = mois suivant (balayage). */
@@ -80,7 +84,7 @@ export default function GrilleMois({ jours, onNaviguer, onChoisirJour }: Props) 
                 </span>
               ))}
               {jour.mouvements.length > 3 && <span className="pastille-plus">+{jour.mouvements.length - 3}</span>}
-              <span className={"solde-jour" + (negatif ? " negatif" : "")}>{euros(jour.soldeProjete)}</span>
+              <span className={"solde-jour" + (negatif ? " negatif" : "")}>{soldeCourt(jour.soldeProjete)}</span>
             </button>
           );
         })}
