@@ -6,6 +6,8 @@ type Statut = {
   apercu?: string;
   dateCreation?: string;
   derniereUtilisation?: string | null;
+  /** Dernier vrai paiement recu (pas une lecture Siri). */
+  dernierPaiement?: string | null;
 };
 
 const URL_PAIEMENT = `${window.location.origin}/api/raccourci/paiement`;
@@ -97,7 +99,7 @@ export default function BlocApplePay() {
       {statut?.active && !cle && (
         <p className="message-info">
           Cle active <code>{statut.apercu}…</code> · dernier paiement recu :{" "}
-          {dateHeure(statut.derniereUtilisation)}
+          {dateHeure(statut.dernierPaiement)}
         </p>
       )}
 
@@ -156,6 +158,13 @@ export default function BlocApplePay() {
             le badge <em>Apple Pay</em>.
           </li>
         </ol>
+        <p className="note">
+          Un achat n arrive pas ? Regarde « dernier paiement recu » ci-dessus. S il n a pas
+          bouge, l iPhone n a rien envoye : dans l automatisation, verifie que <strong>toutes
+          tes cartes</strong> sont cochees (Revolut comprise) et qu elle est sur
+          {" "}<strong>Executer immediatement</strong>. Un achat en ligne ou dans une app peut
+          ne pas la declencher.
+        </p>
         <p className="note">
           La cle sert a declarer des depenses et a lire ce qu il te reste (Siri, widget),
           rien d autre. En cas de perte du telephone, clique sur Revoquer.

@@ -184,4 +184,16 @@ class MultiComptesIntegrationTest {
             .contentType(MediaType.APPLICATION_JSON).content("{\"montant\":0}")).andReturn());
         assertThat(vide).isEmpty();
     }
+
+    @Test
+    @Order(8)
+    void unPaiementIllisibleEstRefuseProprement() throws Exception {
+        String cle = lire(mvc.perform(post("/api/raccourci/cle").session(session).with(csrf())).andReturn()).get("cle").asText();
+        for (String corps : new String[]{"pas du json", "{\"montant\":\"\"}", "null"}) {
+            mvc.perform(post("/api/raccourci/paiement").header("Authorization", "Bearer " + cle)
+                .contentType(MediaType.APPLICATION_JSON).content(corps)).andExpect(status().isBadRequest());
+        }
+        JsonNode statut = lire(mvc.perform(get("/api/raccourci/cle").session(session)).andReturn());
+        assertThat(statut.hasNonNull("dernierPaiement")).isTrue();
+    }
 }

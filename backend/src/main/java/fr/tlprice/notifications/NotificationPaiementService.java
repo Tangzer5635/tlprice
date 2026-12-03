@@ -122,4 +122,15 @@ public class NotificationPaiementService {
         }
         return reste;
     }
+
+    /** Le Raccourci a appele avec une bonne cle, mais le montant n a pas pu etre lu. */
+    public void paiementIllisible(Utilisateur utilisateur) {
+        try {
+            pushService.envoyer(utilisateur, "Paiement Apple Pay non enregistre",
+                "Le Raccourci a appele tlprice sans montant lisible. Verifie le champ montant du Raccourci.",
+                "/parametres");
+        } catch (Exception e) {
+            log.warn("Alerte de paiement illisible non envoyee : {}", e.getMessage());
+        }
+    }
 }

@@ -100,7 +100,9 @@ public class RaccourciController {
     @PostMapping("/paiement")
     public ResponseEntity<Map<String, Object>> paiement(
             @RequestHeader(value = "Authorization", required = false) String autorisation,
-            @RequestBody Map<String, Object> corps) {
+            @RequestBody(required = false) String brut) {
+        // Lu a la main : un corps illisible doit laisser une trace, pas un 400 muet.
+        Map<String, Object> corps = lireCorps(brut);
         // Saisie sur un telephone, la valeur de l en-tete arrive souvent abimee :
         // « Bearer Bearer tlp_... », espace oublie, guillemets... On cherche
         // simplement la cle dedans. Repli : un champ "cle" dans le corps JSON.
@@ -122,7 +124,14 @@ public class RaccourciController {
                 "Cle inconnue (" + apercu + "...) : elle a ete remplacee ou revoquee. "
                     + "Recopie la cle actuelle depuis Reglages."));
         }
-        RaccourciService.Resultat resultat = raccourciService.enregistrerPaiement(utilisateur.get(), corps);
+        RaccourciService.Resultat resultat;
+        try {
+            resultat = raccourciService.enregistrerPaiement(utilisateur.get(), corps);
+        } catch (IllegalArgumentException e) {
+            log.warn("Paiement Apple Pay illisible : {} (champs recus : {})", e.getMessage(), corps.keySet());
+            notificationPaiement.paiementIllisible(utilisateur.get());
+            throw e;
+        }
         Transaction t = resultat.transaction();
 
         // Notification sur les appareils abonnes, une seule fois par paiement
@@ -147,6 +156,25 @@ public class RaccourciController {
         return ResponseEntity.status(HttpStatus.CREATED).body(reponse);
     }
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
+        new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** Le JSON recu, ou une table vide (journalisee) s il est absent ou illisible. */
+    static Map<String, Object> lireCorps(String brut) {
+        if (brut != null && !brut.isBlank()) {
+            try {
+                Map<String, Object> lu = JSON.readValue(brut,
+                    new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String, Object>>() {});
+                if (lu != null) return lu;
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                log.warn("Raccourci : corps JSON illisible ({} caracteres)", brut.length());
+                return Map.of();
+            }
+        }
+        log.warn("Raccourci : corps vide");
+        return Map.of();
+    }
+
     private static final java.util.regex.Pattern MOTIF_CLE =
         java.util.regex.Pattern.compile("tlp_[A-Za-z0-9_-]{20,}");
 
@@ -160,6 +188,7 @@ public class RaccourciController {
     @GetMapping("/cle")
     public Map<String, Object> statut() {
         Map<String, Object> r = new LinkedHashMap<>();
+        raccourciService.dernierPaiement(utilisateurCourant.recuperer()).ifPresent(d -> r.put("dernierPaiement", d));
         raccourciService.statut(utilisateurCourant.recuperer()).ifPresentOrElse(c -> {
             r.put("active", true);
             r.put("apercu", c.getApercu());

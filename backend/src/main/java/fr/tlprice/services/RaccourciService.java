@@ -104,6 +104,14 @@ public class RaccourciService {
         }
     }
 
+    /** Quand le dernier paiement Apple Pay est arrive (les lectures Siri ne comptent pas). */
+    @Transactional(readOnly = true)
+    public Optional<Instant> dernierPaiement(Utilisateur utilisateur) {
+        return transactionRepository
+            .findFirstByUtilisateurAndOrigineOrderByRecuLeDesc(utilisateur, ORIGINE_APPLE_PAY)
+            .map(Transaction::getRecuLe);
+    }
+
     // ==================== Paiement ====================
 
     /**
