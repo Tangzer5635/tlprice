@@ -97,6 +97,12 @@ public class EnableBankingClient {
      */
     public List<JsonNode> transactions(Utilisateur utilisateur, String compteUid,
                                        LocalDate depuis, LocalDate jusqua) {
+        return transactions(utilisateur, compteUid, depuis, jusqua, "BOOK");
+    }
+
+    /** @param statut BOOK (comptabilisees) ou PDNG (en cours) */
+    public List<JsonNode> transactions(Utilisateur utilisateur, String compteUid,
+                                       LocalDate depuis, LocalDate jusqua, String statut) {
         List<JsonNode> toutes = new ArrayList<>();
         String continuation = null;
         for (int page = 0; page < PAGES_MAX; page++) {
@@ -106,7 +112,7 @@ public class EnableBankingClient {
                     u.path("/accounts/{uid}/transactions")
                         .queryParam("date_from", depuis.toString())
                         .queryParam("date_to", jusqua.toString())
-                        .queryParam("transaction_status", "BOOK");
+                        .queryParam("transaction_status", statut);
                     if (cle != null) u.queryParam("continuation_key", cle);
                     return u.build(compteUid);
                 })

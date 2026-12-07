@@ -54,6 +54,12 @@ public class SoldeBancaireService {
                     JsonNode reponse = client.soldes(utilisateur, compte.getUidBancaire());
                     BigDecimal solde = reponse == null ? null : choisirSolde(reponse.path("balances"));
                     if (solde == null) throw new IllegalStateException("aucun solde exploitable");
+                    boolean inclut = inclutEnCours(reponse.path("balances"));
+                    if (inclut != compte.isSoldeInclutEnCours()) {
+                        log.info("Compte {} : soldes {} -> operations en cours {}incluses", compte.getId(),
+                            types(reponse.path("balances")), inclut ? "" : "non ");
+                        compte.setSoldeInclutEnCours(inclut);
+                    }
                     misAJour.add(soldeService.mettreAJourSolde(compte, solde));
                 } catch (Exception e) {
                     derniereErreur = cx.getNomBanque() + " : " + e.getMessage();
@@ -80,6 +86,30 @@ public class SoldeBancaireService {
         } catch (Exception e) {
             log.debug("Details du compte {} indisponibles : {}", compte.getId(), e.getMessage());
         }
+    }
+
+    /**
+     * Le solde retenu (disponible ou attendu) differe du solde comptabilise :
+     * la banque y a deja retire les operations en cours.
+     */
+    static boolean inclutEnCours(JsonNode soldes) {
+        BigDecimal choisi = choisirSolde(soldes);
+        BigDecimal clbd = null;
+        boolean autre = false;
+        for (JsonNode b : soldes) {
+            String type = b.path("balance_type").asText("");
+            String montant = b.path("balance_amount").path("amount").asText(null);
+            if (montant == null) continue;
+            if ("CLBD".equals(type)) clbd = new BigDecimal(montant);
+            if ("ITAV".equals(type) || "XPCD".equals(type)) autre = true;
+        }
+        return autre && clbd != null && choisi != null && choisi.compareTo(clbd) != 0;
+    }
+
+    private static List<String> types(JsonNode soldes) {
+        List<String> t = new ArrayList<>();
+        for (JsonNode b : soldes) t.add(b.path("balance_type").asText("?"));
+        return t;
     }
 
     /** Preference : disponible (ITAV) > attendu (XPCD) > comptabilise (CLBD) > premier venu. */

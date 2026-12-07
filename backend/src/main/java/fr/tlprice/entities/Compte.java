@@ -79,6 +79,10 @@ public class Compte {
     @Column(nullable = false)
     private LocalDate dateMaj = LocalDate.now();
 
+    /** Le solde lu a la banque compte deja les operations en cours (cartes non comptabilisees). */
+    @Column(nullable = false)
+    private boolean soldeInclutEnCours = false;
+
     /** Vrai si le solde est saisi a la main plutot que synchronise. */
     public boolean isManuel() {
         return connexionId == null;

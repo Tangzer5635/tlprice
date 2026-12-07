@@ -79,6 +79,11 @@ public class Transaction {
     /** Date a laquelle la banque a debite la depense (rapprochement automatique). */
     private LocalDate debiteeLe;
 
+    /** Reference de l operation en cours vue a la banque (evite de la compter deux fois). */
+    @Column(length = 200)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String referenceBanque;
+
     /** Compte auquel appartient l element (null = compte principal). */
     private Long compteId;
 }

@@ -55,13 +55,15 @@ public class SynchronisationService {
     private final PushService push;
     private final VirementsInternesService virementsInternes;
     private final fr.tlprice.notifications.NotificationPaiementService notificationPaiement;
+    private final OperationsEnCoursService enCours;
 
     public SynchronisationService(SoldeBancaireService solde, LignesBancairesService lignes,
                                   RapprochementService rapprochement, DetectionAbonnementService abonnements,
                                   HistoriqueSoldeService historique, ParametresRepository parametres,
                                   ConnexionBancaireRepository connexions, PushService push,
                                   VirementsInternesService virementsInternes,
-                                  fr.tlprice.notifications.NotificationPaiementService notificationPaiement) {
+                                  fr.tlprice.notifications.NotificationPaiementService notificationPaiement,
+                                  OperationsEnCoursService enCours) {
         this.solde = solde;
         this.lignes = lignes;
         this.rapprochement = rapprochement;
@@ -72,6 +74,7 @@ public class SynchronisationService {
         this.push = push;
         this.virementsInternes = virementsInternes;
         this.notificationPaiement = notificationPaiement;
+        this.enCours = enCours;
     }
 
     /**
@@ -84,6 +87,7 @@ public class SynchronisationService {
         etape("transactions", utilisateur, () -> lignes.rafraichir(utilisateur, jours));
         etape("rapprochement", utilisateur, () -> rapprochement.rapprocher(utilisateur));
         etape("virements internes", utilisateur, () -> virementsInternes.detecter(utilisateur));
+        etape("operations en cours", utilisateur, () -> enCours.traiter(utilisateur));
         etape("notifications", utilisateur,
             () -> notificationPaiement.notifierLignes(utilisateur, lignes.nouvellesLibres(utilisateur, debut)));
         etape("abonnements", utilisateur, () -> notifierAbonnements(utilisateur));

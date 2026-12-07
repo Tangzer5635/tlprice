@@ -56,6 +56,14 @@ public class TransactionController {
         Transaction transaction = repository.findByIdAndUtilisateur(id, utilisateur)
             .orElseThrow(() -> new IllegalStateException("Transaction introuvable"));
         lignes.delier(utilisateur, LigneBancaire.Lien.PONCTUELLE, id);
+        if (transaction.getReferenceBanque() != null && !transaction.isDebiteeEnBanque()) {
+            // Vue « en cours » a la banque : on la garde comme deja comptee,
+            // sinon la synchro suivante la recreerait.
+            transaction.setDebiteeEnBanque(true);
+            transaction.setDebiteeLe(transaction.getDateOperation());
+            repository.save(transaction);
+            return Map.of("supprime", true);
+        }
         repository.delete(transaction);
         return Map.of("supprime", true);
     }

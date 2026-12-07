@@ -108,13 +108,32 @@ public class NotificationPaiementService {
     }
 
     public Reste notifier(Utilisateur utilisateur, Transaction t) {
+        return notifier(utilisateur, t, "Ajoute au calendrier. ");
+    }
+
+    /** Achats vus « en cours » a la banque (achats en ligne, Revolut...). */
+    public void notifierEnCours(Utilisateur utilisateur, java.util.List<Transaction> nouvelles) {
+        if (nouvelles.size() <= 3) {
+            for (Transaction t : nouvelles) notifier(utilisateur, t, "En cours a la banque. ");
+            return;
+        }
+        try {
+            BigDecimal total = nouvelles.stream().map(Transaction::getMontant).reduce(BigDecimal.ZERO, BigDecimal::add);
+            pushService.envoyer(utilisateur, nouvelles.size() + " depenses en cours · −" + Formats.euros(total),
+                calculerReste(utilisateur, null).texte(), "/calendrier");
+        } catch (Exception e) {
+            log.warn("Notification des depenses en cours non envoyee : {}", e.getMessage());
+        }
+    }
+
+    private Reste notifier(Utilisateur utilisateur, Transaction t, String prefixe) {
         Reste reste = null;
         try {
             reste = calculerReste(utilisateur, t.getCompteId());
             String compte = comptes.lister(utilisateur).size() > 1
                 ? " (" + comptes.resoudre(utilisateur, t.getCompteId()).getNom() + ")" : "";
             String titre = t.getLibelle() + " · −" + Formats.euros(t.getMontant()) + compte;
-            String corps = "Ajoute au calendrier. " + reste.texte()
+            String corps = prefixe + reste.texte()
                 + budgets.alerte(utilisateur, t.getCategorie()).map(a -> "\n" + a).orElse("");
             pushService.envoyer(utilisateur, titre, corps, "/calendrier");
         } catch (Exception e) {
