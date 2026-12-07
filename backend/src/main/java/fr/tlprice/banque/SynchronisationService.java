@@ -98,12 +98,14 @@ public class SynchronisationService {
     // ==================== Planification ====================
 
     /**
-     * Matin et fin de journee : synchro courte, pour etre prevenu des depenses
-     * passees hors Apple Pay (Revolut...). Avec midi et la synchro avant recap,
-     * on reste dans les quatre acces par jour que la DSP2 autorise sans toi.
+     * Toutes les heures de 6 h a 22 h (midi a son rechargement complet) :
+     * synchro courte, pour etre prevenu vite des depenses passees hors Apple
+     * Pay en magasin (achats en ligne, Revolut...). Au-dela des quatre acces
+     * par jour que la DSP2 garantit sans toi, une banque peut refuser : la
+     * synchro est alors simplement journalisee et retentee l heure suivante.
      */
-    @Scheduled(cron = "0 0 9,18 * * *", zone = "Europe/Paris")
-    public void synchroniserMatinEtSoir() {
+    @Scheduled(cron = "0 0 6-11,13-22 * * *", zone = "Europe/Paris")
+    public void synchroniserChaqueHeure() {
         for (Utilisateur u : utilisateursConnectes()) {
             try {
                 synchroniser(u);
