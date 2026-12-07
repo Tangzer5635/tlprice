@@ -128,7 +128,7 @@ public class RaccourciController {
         try {
             resultat = raccourciService.enregistrerPaiement(utilisateur.get(), corps);
         } catch (IllegalArgumentException e) {
-            log.warn("Paiement Apple Pay illisible : {} (champs recus : {})", e.getMessage(), corps.keySet());
+            log.warn("Paiement Apple Pay illisible : {} (recu : {})", e.getMessage(), corps);
             notificationPaiement.paiementIllisible(utilisateur.get());
             throw e;
         }
