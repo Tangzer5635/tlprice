@@ -9,7 +9,7 @@ import {
   EVT_HORS_LIGNE,
   EVT_SESSION_EXPIREE,
 } from "./api";
-import { abonnementActuel } from "./push";
+import { abonnementActuel, activerPush, verifierPush, type EtatPush } from "./push";
 import { useStatutBanque } from "./hooks/useStatutBanque";
 import Connexion from "./pages/Connexion";
 import Tableau from "./pages/Tableau";
@@ -112,6 +112,7 @@ export default function App() {
   /** null = en ligne ; sinon date (en-tete HTTP) des donnees affichees, ou "". */
   const [horsLigne, setHorsLigne] = useState<string | null>(null);
   const [miseAJour, setMiseAJour] = useState(false);
+  const [etatPush, setEtatPush] = useState<EtatPush>("inactif");
   const location = useLocation();
   const { statut: statutBanque } = useStatutBanque(!!email, location.pathname);
 
@@ -168,6 +169,34 @@ export default function App() {
     if (email) notifierAujourdhui();
   }, [email]);
 
+  // Notifications : verifiees a chaque ouverture et a chaque retour au
+  // premier plan (au plus toutes les 10 min). Un abonnement mort est refait
+  // sans rien demander ; s il faut un toucher, un bandeau le propose.
+  useEffect(() => {
+    if (!email) return;
+    let derniere = 0;
+    const verifier = async () => {
+      if (document.visibilityState !== "visible" || Date.now() - derniere < 600_000) return;
+      derniere = Date.now();
+      try {
+        const parametres = await api.get("/api/parametres");
+        setEtatPush(await verifierPush(!!parametres.pushActif));
+      } catch {
+        /* hors ligne : on reessaiera au prochain retour */
+        derniere = 0;
+      }
+    };
+    verifier();
+    document.addEventListener("visibilitychange", verifier);
+    return () => document.removeEventListener("visibilitychange", verifier);
+  }, [email]);
+
+  const reactiverPush = async () => {
+    const probleme = await activerPush(true).catch((e) => (e instanceof Error ? e.message : "Erreur"));
+    if (probleme) alert(probleme);
+    else setEtatPush("ok");
+  };
+
   // Fermer la feuille au changement de page, et empecher le fond de defiler
   // pendant qu elle est ouverte.
   useEffect(() => setFeuille(false), [location.pathname]);
@@ -200,6 +229,11 @@ export default function App() {
         <div className="bandeau bandeau-hors-ligne" role="status">
           Hors ligne — donnees {dateDonnees(horsLigne)}. Les modifications sont impossibles.
         </div>
+      )}
+      {etatPush === "a-reactiver" && (
+        <button className="bandeau bandeau-maj" onClick={reactiverPush}>
+          Notifications coupees sur cet appareil — toucher pour les reactiver
+        </button>
       )}
       {miseAJour && (
         <button className="bandeau bandeau-maj" onClick={() => window.location.reload()}>

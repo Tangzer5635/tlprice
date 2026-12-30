@@ -197,9 +197,12 @@ self.addEventListener("push", (evenement) => {
       body: donnees.corps || "",
       icon: "/icone-192.png",
       badge: "/icone-192.png",
-      /* Un seul rappel visible a la fois : le nouveau remplace l ancien. */
-      tag: "tlprice-jour",
+      /* Tag fourni par le serveur : unique pour un paiement (deux achats =
+         deux notifications), fixe pour le recap du jour (il remplace celui
+         de la veille). */
+      tag: donnees.tag || "tlprice-" + Date.now(),
       renotify: true,
+      timestamp: Date.now(),
       data: { url: donnees.url || "/" },
     })
   );

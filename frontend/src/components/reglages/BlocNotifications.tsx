@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../lib/client";
 import type { ParametresApp } from "../../lib/types";
-import { abonnementActuel, activerPush, desactiverPush, estIOS, estInstallee, pushSupporte } from "../../push";
+import { activerPush, desactiverPush, estIOS, estInstallee, pushSupporte, verifierPush } from "../../push";
 import { useAction } from "../../hooks/useChargement";
 import BlocAppareils from "./BlocAppareils";
 import { Bouton, Carte, Message } from "../ui";
@@ -22,7 +22,15 @@ export default function BlocNotifications({ parametres, sauver }: {
 
   useEffect(() => {
     api.get("/api/push/cle-publique").then((r) => setServeurPret(!!r.disponible)).catch(() => setServeurPret(false));
-    abonnementActuel().then((a) => setAbonne(!!a));
+    // Verifie aussi que cet appareil recoit vraiment, et le repare au besoin.
+    verifierPush(parametres.pushActif)
+      .then((etat) => {
+        setAbonne(etat === "ok" || etat === "repare");
+        if (etat === "repare") setMessage("Cet appareil ne recevait plus rien : c est repare.");
+        if (etat === "a-reactiver") setMessage("Les notifications sont coupees sur cet appareil : touche Activer.");
+      })
+      .catch(() => setAbonne(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const basculer = () =>

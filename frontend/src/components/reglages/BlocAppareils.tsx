@@ -9,6 +9,18 @@ type Appareil = {
   dateCreation: string;
   /** null = suit l heure globale du compte. */
   heureRecap: number | null;
+  dernierEnvoi: string | null;
+  dernierStatut: number | null;
+  enEchec: boolean;
+};
+
+/** Ce qu est devenue la derniere notification envoyee a cet appareil. */
+const dernierEnvoi = (a: Appareil) => {
+  if (!a.dernierEnvoi) return null;
+  const h = new Date(a.dernierEnvoi).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return a.enEchec
+    ? <em className="appareil-date erreur-texte">derniere notif refusee ({a.dernierStatut}) le {h} — se repare a l ouverture de l app sur cet appareil</em>
+    : <em className="appareil-date">derniere notif delivree le {h}</em>;
 };
 
 type Props = {
@@ -155,6 +167,7 @@ export default function BlocAppareils({ heureCompte, onAppareilCourantRetire }: 
                   </span>
                 )}
                 <em className="appareil-date">ajoute le {quand(a.dateCreation)}</em>
+                {dernierEnvoi(a)}
               </span>
 
               <span className="appareil-actions">

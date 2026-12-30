@@ -7,6 +7,7 @@ import fr.tlprice.entities.Utilisateur;
 import fr.tlprice.repositories.AbonnementPushRepository;
 import jakarta.annotation.PostConstruct;
 import nl.martijndwars.webpush.Notification;
+import nl.martijndwars.webpush.Urgency;
 import org.apache.http.HttpResponse;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.slf4j.Logger;
@@ -47,11 +48,38 @@ public class PushService {
     public PushService(AbonnementPushRepository abonnementRepository,
                        @Value("${tlprice.vapid.cle-publique:}") String clePublique,
                        @Value("${tlprice.vapid.cle-privee:}") String clePrivee,
-                       @Value("${tlprice.vapid.sujet:mailto:contact@tlprice.local}") String sujet) {
+                       @Value("${tlprice.vapid.sujet:}") String sujet,
+                       @Value("${tlprice.redirect-url:}") String urlPublique) {
         this.abonnementRepository = abonnementRepository;
-        this.clePublique = clePublique;
-        this.clePrivee = clePrivee;
-        this.sujet = sujet;
+        this.clePublique = clePublique == null ? "" : clePublique.trim();
+        this.clePrivee = clePrivee == null ? "" : clePrivee.trim();
+        this.sujet = sujetValide(sujet, urlPublique);
+    }
+
+    /**
+     * Apple refuse tout envoi (403 BadJwtToken) si le sujet VAPID n est pas
+     * une vraie adresse : mailto:...@localhost ou ...@xxx.local par exemple.
+     * Dans ce cas on se rabat sur l adresse publique du site.
+     */
+    static String sujetValide(String sujet, String urlPublique) {
+        String s = sujet == null ? "" : sujet.trim();
+        boolean bidon = s.isEmpty()
+            || !(s.startsWith("mailto:") || s.startsWith("https://"))
+            || s.contains("localhost") || s.endsWith(".local") || s.contains("exemple.fr");
+        if (!bidon) return s;
+        try {
+            java.net.URI uri = java.net.URI.create(urlPublique == null ? "" : urlPublique.trim());
+            if ("https".equals(uri.getScheme()) && uri.getHost() != null && !uri.getHost().contains("localhost")) {
+                String repli = "https://" + uri.getHost();
+                log.warn("Sujet VAPID « {} » refuse par Apple : utilisation de {}", s, repli);
+                return repli;
+            }
+        } catch (IllegalArgumentException ignore) {
+            // URL publique illisible : on garde le sujet tel quel
+        }
+        log.warn("Sujet VAPID « {} » probablement refuse par Apple : regle TLPRICE_VAPID_SUJET "
+            + "sur mailto:ton.adresse@vraie-adresse", s);
+        return s.isEmpty() ? "mailto:contact@example.com" : s;
     }
 
     @PostConstruct
@@ -66,7 +94,7 @@ public class PushService {
                 Security.addProvider(new BouncyCastleProvider());
             }
             moteur = new nl.martijndwars.webpush.PushService(clePublique, clePrivee, sujet);
-            log.info("Push actif.");
+            log.info("Push actif (sujet VAPID : {}).", sujet);
         } catch (Exception e) {
             moteur = null;
             log.error("Cles VAPID invalides, push desactive : {}", e.getMessage());
@@ -96,8 +124,15 @@ public class PushService {
         abonnement.setEndpoint(dto.getEndpoint());
         abonnement.setCleP256dh(dto.getCleP256dh());
         abonnement.setCleAuth(dto.getCleAuth());
-        if (dto.getAppareil() != null && !dto.getAppareil().isBlank()) {
-            abonnement.setAppareil(dto.getAppareil().trim());
+        // Un appareil renomme garde son nom quand l app se reabonne seule.
+        if (dto.getAppareil() != null && !dto.getAppareil().isBlank()
+                && (abonnement.getAppareil() == null || existant.isEmpty())) {
+            String nom = dto.getAppareil().trim();
+            abonnement.setAppareil(nom.length() <= 120 ? nom : nom.substring(0, 120));
+        }
+        // Les cles ont pu changer (nouvel abonnement) : l echec passe ne vaut plus.
+        if (existant.isEmpty() || !dto.getCleAuth().equals(existant.get().getCleAuth())) {
+            abonnement.setDernierStatut(null);
         }
         return abonnementRepository.save(abonnement);
     }
@@ -125,15 +160,21 @@ public class PushService {
     // Envoi
     // =========================================================================
 
+    /** Duree de vie chez Apple/Google si l appareil est eteint : au-dela, c est perime. */
+    private static final int TTL_SECONDES = 24 * 3600;
+
     /**
      * Envoie a tous les appareils de l utilisateur. Renvoie le nombre
      * d envois acceptes. Les abonnements morts (404 / 410) sont purges :
      * c est ce que renvoie Apple quand l app a ete desinstallee.
+     *
+     * Chaque notification a son propre tag : deux paiements coup sur coup
+     * donnent deux notifications, la seconde n efface pas la premiere.
      */
     @Transactional
     public int envoyer(Utilisateur utilisateur, String titre, String corps, String url) {
         if (moteur == null) return 0;
-        return envoyerA(abonnementRepository.findByUtilisateur(utilisateur), titre, corps, url);
+        return envoyerA(abonnementRepository.findByUtilisateur(utilisateur), titre, corps, url, null);
     }
 
     /**
@@ -142,9 +183,12 @@ public class PushService {
      * Depuis la v4 chaque appareil a sa propre heure de recap : le planificateur
      * ne peut plus dire "tous les appareils de cet utilisateur", il doit viser
      * ceux dont l heure correspond a maintenant.
+     *
+     * @param tag null = notification unique ; sinon les notifications de meme
+     *            tag se remplacent (le recap du jour remplace celui d hier).
      */
     @Transactional
-    public int envoyerA(List<AbonnementPush> abonnements, String titre, String corps, String url) {
+    public int envoyerA(List<AbonnementPush> abonnements, String titre, String corps, String url, String tag) {
         if (moteur == null) return 0;
         if (abonnements == null || abonnements.isEmpty()) return 0;
 
@@ -152,6 +196,7 @@ public class PushService {
         charge.put("titre", titre);
         charge.put("corps", corps);
         charge.put("url", url == null ? "/" : url);
+        charge.put("tag", tag != null ? tag : "tlprice-" + java.util.UUID.randomUUID());
         byte[] contenu;
         try {
             contenu = json.writeValueAsBytes(charge);
@@ -162,24 +207,45 @@ public class PushService {
 
         int envoyes = 0;
         for (AbonnementPush a : abonnements) {
+            int statut;
             try {
-                Notification notification = new Notification(
-                    a.getEndpoint(), a.getCleP256dh(), a.getCleAuth(), contenu);
+                // Urgence haute : sans elle, un iPhone en economie d energie
+                // peut retenir la notification jusqu a son prochain reveil.
+                Notification brute = new Notification(a.getEndpoint(), a.getCleP256dh(), a.getCleAuth(), contenu);
+                Notification notification = new Notification(brute.getEndpoint(), brute.getUserPublicKey(),
+                    brute.getUserAuth(), contenu, TTL_SECONDES, Urgency.HIGH, null);
                 HttpResponse reponse = moteur.send(notification);
-                int statut = reponse.getStatusLine().getStatusCode();
+                statut = reponse.getStatusLine().getStatusCode();
                 if (statut == 404 || statut == 410) {
                     log.info("Abonnement push expire, suppression : {}", court(a.getEndpoint()));
                     abonnementRepository.delete(a);
-                } else if (statut >= 200 && statut < 300) {
+                    continue;
+                }
+                if (statut >= 200 && statut < 300) {
                     envoyes++;
                 } else {
-                    log.warn("Push refuse ({}) pour {}", statut, court(a.getEndpoint()));
+                    log.warn("Push refuse ({} {}) pour {}", statut, raison(reponse), court(a.getEndpoint()));
                 }
             } catch (Exception e) {
+                statut = -1;
                 log.warn("Echec push vers {} : {}", court(a.getEndpoint()), e.getMessage());
             }
+            a.setDernierEnvoi(java.time.OffsetDateTime.now());
+            a.setDernierStatut(statut);
+            abonnementRepository.save(a);
         }
         return envoyes;
+    }
+
+    /** Raison donnee par le service de push (Apple : {"reason":"BadJwtToken"}). */
+    private static String raison(HttpResponse reponse) {
+        try {
+            if (reponse.getEntity() == null) return "";
+            String texte = org.apache.http.util.EntityUtils.toString(reponse.getEntity());
+            return texte.length() <= 200 ? texte : texte.substring(0, 200);
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     /**

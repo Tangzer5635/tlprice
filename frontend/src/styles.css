@@ -2065,6 +2065,9 @@ textarea:focus-visible {
   font-size: 11px;
   color: var(--encre-douce);
 }
+.appareil-date.erreur-texte {
+  color: var(--debit);
+}
 
 .appareil-actions {
   display: flex;

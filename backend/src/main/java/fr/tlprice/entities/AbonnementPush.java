@@ -64,6 +64,23 @@ public class AbonnementPush {
     @Column(name = "dernier_push")
     private java.time.LocalDate dernierPush;
 
+    /** Dernier envoi tente vers cet appareil. */
+    @Column(name = "dernier_envoi")
+    private OffsetDateTime dernierEnvoi;
+
+    /**
+     * Code HTTP du dernier envoi (201 = accepte). 403 chez Apple : abonnement
+     * cree avec une autre cle VAPID, l app le refait a la prochaine ouverture.
+     * -1 : erreur reseau.
+     */
+    @Column(name = "dernier_statut")
+    private Integer dernierStatut;
+
+    /** Vrai si le dernier envoi a ete refuse : l appareil doit se reabonner. */
+    public boolean enEchec() {
+        return dernierStatut != null && (dernierStatut < 200 || dernierStatut >= 300);
+    }
+
     @Column(nullable = false)
     private OffsetDateTime dateCreation = OffsetDateTime.now();
 

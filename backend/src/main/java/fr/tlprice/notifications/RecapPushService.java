@@ -92,7 +92,7 @@ public class RecapPushService {
         List<MouvementDto> duJour = mouvementsDuJour(u, aujourdhui);
         if (duJour.isEmpty() && !memeSiVide) return false;
         SoldeProjeteDto dans7j = solde.calculerSoldeProjete(u, aujourdhui.plusDays(7));
-        return push.envoyerA(cibles, titre(duJour), corps(duJour, dans7j), "/") > 0;
+        return push.envoyerA(cibles, titre(duJour), corps(duJour, dans7j), "/", "tlprice-jour") > 0;
     }
 
     static String titre(List<MouvementDto> duJour) {

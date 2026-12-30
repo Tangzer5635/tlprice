@@ -47,6 +47,9 @@ public class PushController {
             ligne.put("dateCreation", a.getDateCreation());
             // null = suit l heure globale du compte
             ligne.put("heureRecap", a.getHeureRecap());
+            ligne.put("dernierEnvoi", a.getDernierEnvoi());
+            ligne.put("dernierStatut", a.getDernierStatut());
+            ligne.put("enEchec", a.enEchec());
             sortie.add(ligne);
         }
         return sortie;
@@ -88,6 +91,22 @@ public class PushController {
     public Map<String, Object> retirer(@PathVariable Long id) {
         push.supprimerParId(utilisateurCourant.recuperer(), id);
         return Map.of("retire", true);
+    }
+
+    /**
+     * Appele par l app a chaque ouverture : le serveur connait-il encore cet
+     * appareil, et ses envois passent-ils ? Sinon l app se reabonne seule.
+     */
+    @PostMapping("/etat")
+    public Map<String, Object> etat(@RequestBody Map<String, String> corps) {
+        String endpoint = corps.get("endpoint");
+        var trouve = push.appareils(utilisateurCourant.recuperer()).stream()
+            .filter(a -> a.getEndpoint().equals(endpoint)).findFirst();
+        Map<String, Object> reponse = new java.util.LinkedHashMap<>();
+        reponse.put("connu", trouve.isPresent());
+        reponse.put("enEchec", trouve.map(AbonnementPush::enEchec).orElse(false));
+        reponse.put("cle", push.disponible() ? push.clePublique() : "");
+        return reponse;
     }
 
     @PostMapping("/abonnement")

@@ -103,12 +103,56 @@ export async function abonnementActuel(): Promise<PushSubscription | null> {
   }
 }
 
+/** Cle VAPID d un abonnement (base64url sans bourrage), "" si inconnue. */
+function cleDe(abonnement: PushSubscription): string {
+  const cle = abonnement.options?.applicationServerKey;
+  return cle ? versBase64Url(cle) : "";
+}
+
+const normaliser = (cle: string) => cle.trim().replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/**
+ * Abonne l appareil et le declare au serveur (idempotent).
+ *
+ * `forcer` jette l abonnement existant pour en creer un neuf : c est le seul
+ * remede quand Apple le refuse (cree avec une ancienne cle VAPID, ou perime).
+ * Un abonnement lie a une autre cle que celle du serveur est aussi refait :
+ * sinon Apple repond 403 a chaque envoi et plus rien n arrive.
+ */
+async function sabonner(cleServeur: string, forcer: boolean): Promise<void> {
+  await enregistrerServiceWorker();
+  const enregistrement = await navigator.serviceWorker.ready;
+
+  let abonnement = await enregistrement.pushManager.getSubscription();
+  const autreCle = abonnement && cleDe(abonnement) && normaliser(cleDe(abonnement)) !== normaliser(cleServeur);
+  if (abonnement && (forcer || autreCle)) {
+    const ancien = abonnement.endpoint;
+    await abonnement.unsubscribe().catch(() => false);
+    // L ancien abonnement est mort : on le retire aussi de la liste du serveur.
+    await api.supprimer("/api/push/abonnement", { endpoint: ancien }).catch(() => undefined);
+    abonnement = null;
+  }
+  if (!abonnement) {
+    abonnement = await enregistrement.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: base64UrlVersOctets(normaliser(cleServeur)) as BufferSource,
+    });
+  }
+
+  await api.post("/api/push/abonnement", {
+    endpoint: abonnement.endpoint,
+    cleP256dh: versBase64Url(abonnement.getKey("p256dh")),
+    cleAuth: versBase64Url(abonnement.getKey("auth")),
+    appareil: nommerAppareil(),
+  });
+}
+
 /**
  * Demande l autorisation puis abonne l appareil.
  * A appeler DEPUIS un clic : iOS refuse `requestPermission()` autrement.
  * Renvoie un message a afficher, ou null si tout s est bien passe.
  */
-export async function activerPush(): Promise<string | null> {
+export async function activerPush(forcer = false): Promise<string | null> {
   if (!pushSupporte()) {
     return estIOS() && !estInstallee()
       ? "Sur iPhone, ajoute d abord tlprice a l ecran d accueil (Partager → Sur l ecran d accueil), puis rouvre l app depuis cette icone."
@@ -127,25 +171,46 @@ export async function activerPush(): Promise<string | null> {
       : "Autorisation non accordee.";
   }
 
-  await enregistrerServiceWorker();
-  const enregistrement = await navigator.serviceWorker.ready;
-
-  let abonnement = await enregistrement.pushManager.getSubscription();
-  if (!abonnement) {
-    abonnement = await enregistrement.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: base64UrlVersOctets(cle.cle) as BufferSource,
-    });
-  }
-
-  await api.post("/api/push/abonnement", {
-    endpoint: abonnement.endpoint,
-    cleP256dh: versBase64Url(abonnement.getKey("p256dh")),
-    cleAuth: versBase64Url(abonnement.getKey("auth")),
-    appareil: nommerAppareil(),
-  });
-
+  await sabonner(cle.cle, forcer);
   return null;
+}
+
+/**
+ * ok : cet appareil recoit bien ; repare : il ne recevait plus et vient
+ * d etre reabonne ; a-reactiver : il faut un toucher de l utilisateur ;
+ * inactif : les notifications n ont jamais ete voulues ici.
+ */
+export type EtatPush = "ok" | "repare" | "a-reactiver" | "inactif";
+
+/**
+ * Verifie a chaque ouverture que cet appareil recoit encore les
+ * notifications, et le repare sans rien demander si c est possible.
+ *
+ * Sans ca, une panne est silencieuse : Apple invalide l abonnement (mise a
+ * jour d iOS, cles VAPID changees au demenagement du serveur), le serveur le
+ * supprime ou se fait refuser chaque envoi, et l app continue d afficher
+ * « notifications activees ».
+ *
+ * @param voulu vrai si le compte a les notifications activees
+ */
+export async function verifierPush(voulu: boolean): Promise<EtatPush> {
+  if (!pushSupporte()) return "inactif";
+  const abonnement = await abonnementActuel();
+  if (!abonnement && !voulu) return "inactif";
+  if (Notification.permission !== "granted") return voulu ? "a-reactiver" : "inactif";
+
+  const etat = await api.post("/api/push/etat", { endpoint: abonnement?.endpoint ?? "" });
+  if (!etat.cle) return "inactif";
+  const bonneCle = !abonnement || !cleDe(abonnement) || normaliser(cleDe(abonnement)) === normaliser(etat.cle);
+  if (abonnement && etat.connu && !etat.enEchec && bonneCle) return "ok";
+
+  try {
+    // Inconnu du serveur ou refuse : l abonnement est mort, on en refait un.
+    await sabonner(etat.cle, !!abonnement);
+    return "repare";
+  } catch {
+    return "a-reactiver";
+  }
 }
 
 /** Desabonne cet appareil (les autres continuent de recevoir). */
