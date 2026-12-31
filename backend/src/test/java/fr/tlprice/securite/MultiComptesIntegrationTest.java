@@ -47,7 +47,7 @@ class MultiComptesIntegrationTest {
     }
 
     private JsonNode projection(String compte) throws Exception {
-        String date = LocalDate.now().plusDays(40).toString();
+        String date = LocalDate.now(java.time.ZoneId.of("Europe/Paris")).plusDays(40).toString();
         return lire(mvc.perform(get("/api/solde/projete?date=" + date + (compte == null ? "" : "&compte=" + compte))
             .session(session)).andExpect(status().isOk()).andReturn());
     }
@@ -79,7 +79,7 @@ class MultiComptesIntegrationTest {
     @Test
     @Order(2)
     void chaqueCompteSaProjection() throws Exception {
-        String demain = LocalDate.now().plusDays(1).toString();
+        String demain = LocalDate.now(java.time.ZoneId.of("Europe/Paris")).plusDays(1).toString();
         mvc.perform(post("/api/operations").session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content("{\"libelle\":\"Versement livret\",\"montant\":50,\"type\":\"CREDIT\",\"frequence\":\"ANNUELLE\","
                 + "\"categorie\":\"EPARGNE\",\"dateDebut\":\"" + demain + "\",\"active\":true,\"compteId\":" + livret + "}"))
@@ -128,7 +128,7 @@ class MultiComptesIntegrationTest {
         var avantRevolut = projection(String.valueOf(revolut)).get("soldeProjete").decimalValue();
         var avantTous = projection(null).get("soldeProjete").decimalValue();
 
-        String demain = LocalDate.now().plusDays(1).toString();
+        String demain = LocalDate.now(java.time.ZoneId.of("Europe/Paris")).plusDays(1).toString();
         JsonNode paire = lire(mvc.perform(post("/api/operations/virement").session(session).with(csrf())
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"libelle\":\"Vers Revolut\",\"montant\":30,\"frequence\":\"ANNUELLE\",\"dateDebut\":\"" + demain
